@@ -825,15 +825,15 @@ class PlasmaPongApp {
 
   _stepAmbientMenu(dt) {
     this.ambientTime += dt;
-    // Gentle blue/amber swirling motion matching official v1.3b menu
+    // Soft, slow drifting blue/amber plasma nebula (no harsh point emitters)
     const t = this.ambientTime;
-    const bx = 0.24 + Math.sin(t * 0.42) * 0.1;
-    const by = 0.48 + Math.cos(t * 0.36) * 0.18;
-    const ax = 0.76 + Math.cos(t * 0.38) * 0.1;
-    const ay = 0.45 + Math.sin(t * 0.45) * 0.18;
+    const bx = 0.25 + Math.sin(t * 0.28) * 0.16;
+    const by = 0.5 + Math.cos(t * 0.22) * 0.22;
+    const ax = 0.75 + Math.cos(t * 0.24) * 0.16;
+    const ay = 0.46 + Math.sin(t * 0.29) * 0.22;
 
-    this.plasma.addSplat(bx, by, Math.cos(t * 0.6) * 8, Math.sin(t * 0.5) * 8, 0.04, 0.14, 0.46, 11);
-    this.plasma.addSplat(ax, ay, Math.sin(t * 0.5) * 8, -Math.cos(t * 0.6) * 8, 0.42, 0.16, 0.03, 11);
+    this.plasma.addSplat(bx, by, Math.cos(t * 0.35) * 0.9, Math.sin(t * 0.3) * 0.9, 0.012, 0.032, 0.095, 18);
+    this.plasma.addSplat(ax, ay, Math.sin(t * 0.3) * 0.9, -Math.cos(t * 0.35) * 0.9, 0.085, 0.036, 0.008, 18);
 
     // Interactive mouse swirl right on the menu!
     const mdx = this.mouse.x - this.mouse.px;
@@ -842,12 +842,12 @@ class PlasmaPongApp {
       this.plasma.addSplat(
         this.mouse.x / ARENA_W,
         this.mouse.y / ARENA_H,
-        mdx * 0.9,
-        mdy * 0.9,
-        0.18,
-        0.38,
-        0.72,
-        5
+        mdx * 0.45,
+        mdy * 0.45,
+        0.1,
+        0.22,
+        0.48,
+        6
       );
     }
 
