@@ -293,8 +293,11 @@ class PlasmaPongApp {
 
   _burstArena() {
     const pal = this._pal();
-    this.plasma.addSplat(0.32, 0.5, 16, -6, pal.ball[0] * 1.1, pal.ball[1] * 0.9, pal.ball[2] * 1.2, 10);
-    this.plasma.addSplat(0.68, 0.5, -16, 6, pal.jet[0] * 1.0, pal.jet[1] * 0.9, pal.jet[2] * 1.2, 10);
+    // Seed 4 colliding swirling vortices so the arena is alive from frame 1
+    this.plasma.addSplat(0.18, 0.3, 24, 10, pal.ball[0] * 1.4, pal.ball[1] * 0.6, pal.ball[2] * 1.6, 8);
+    this.plasma.addSplat(0.82, 0.7, -24, -10, pal.jet[0] * 1.4, pal.jet[1] * 0.5, pal.jet[2] * 1.5, 8);
+    this.plasma.addSplat(0.25, 0.72, 20, -14, pal.suck[0] * 1.2, pal.suck[1] * 1.0, pal.suck[2] * 1.5, 7);
+    this.plasma.addSplat(0.75, 0.28, -20, 14, pal.ball[0] * 1.3, pal.ball[1] * 0.8, pal.ball[2] * 1.2, 7);
   }
 
   _serveBall(dirX = 1) {
@@ -787,16 +790,17 @@ class PlasmaPongApp {
       }
     }
 
-    // Lush vivid glowing ball wake during gameplay
+    // Lush vivid swirling plasma wake + subtle cross-spin so every rally paints living eddies!
+    const swirl = Math.sin(this.ambientTime * 6.5) * 4.5;
     this.plasma.addSplat(
       this.ball.x / ARENA_W,
       this.ball.y / ARENA_H,
-      this.ball.vx * 0.025,
-      this.ball.vy * 0.025,
-      pal.ball[0] * 1.45,
-      pal.ball[1] * 1.45,
-      pal.ball[2] * 1.45,
-      6
+      this.ball.vx * 0.04 + swirl,
+      this.ball.vy * 0.04 - swirl,
+      pal.ball[0] * 1.65,
+      pal.ball[1] * 1.65,
+      pal.ball[2] * 1.65,
+      5
     );
 
     this.plasma.step(dt);
@@ -1038,66 +1042,6 @@ class PlasmaPongApp {
     const pal = this._pal();
 
     if (this.mode === "single") {
-      // Visual PUSH beam / SUCK vortex indicator right at the player's paddle
-      const leftFace = PADDLE_MARGIN + PADDLE_W;
-      if (this.mouse.left && this.energy > 1 && !this.ballCaught) {
-        const grad = this.ctx.createLinearGradient(leftFace, this.leftPadY, leftFace + 280, this.leftPadY);
-        grad.addColorStop(0, "rgba(255, 130, 220, 0.42)");
-        grad.addColorStop(1, "rgba(255, 130, 220, 0)");
-        this.ctx.save();
-        this.ctx.fillStyle = grad;
-        this.ctx.beginPath();
-        this.ctx.moveTo(leftFace, this.leftPadY - PADDLE_H * 0.45);
-        this.ctx.lineTo(leftFace + 280, this.leftPadY - PADDLE_H * 1.15);
-        this.ctx.lineTo(leftFace + 280, this.leftPadY + PADDLE_H * 1.15);
-        this.ctx.lineTo(leftFace, this.leftPadY + PADDLE_H * 0.45);
-        this.ctx.closePath();
-        this.ctx.fill();
-        this.ctx.restore();
-      } else if (this.mouse.right && this.energy > 1) {
-        const grad = this.ctx.createRadialGradient(leftFace + 10, this.leftPadY, 8, leftFace + 10, this.leftPadY, 175);
-        grad.addColorStop(0, "rgba(80, 195, 255, 0.46)");
-        grad.addColorStop(1, "rgba(80, 195, 255, 0)");
-        this.ctx.save();
-        this.ctx.fillStyle = grad;
-        this.ctx.beginPath();
-        this.ctx.arc(leftFace + 10, this.leftPadY, 175, -Math.PI * 0.48, Math.PI * 0.48);
-        this.ctx.lineTo(leftFace + 10, this.leftPadY);
-        this.ctx.closePath();
-        this.ctx.fill();
-        this.ctx.restore();
-      }
-
-      // Visual PUSH beam / SUCK vortex indicator on AI paddle too!
-      const rightFace = ARENA_W - PADDLE_MARGIN - PADDLE_W;
-      if (this.aiPushing && !this.aiCaught) {
-        const grad = this.ctx.createLinearGradient(rightFace, this.rightPadY, rightFace - 280, this.rightPadY);
-        grad.addColorStop(0, "rgba(255, 130, 220, 0.38)");
-        grad.addColorStop(1, "rgba(255, 130, 220, 0)");
-        this.ctx.save();
-        this.ctx.fillStyle = grad;
-        this.ctx.beginPath();
-        this.ctx.moveTo(rightFace, this.rightPadY - PADDLE_H * 0.45);
-        this.ctx.lineTo(rightFace - 280, this.rightPadY - PADDLE_H * 1.15);
-        this.ctx.lineTo(rightFace - 280, this.rightPadY + PADDLE_H * 1.15);
-        this.ctx.lineTo(rightFace, this.rightPadY + PADDLE_H * 0.45);
-        this.ctx.closePath();
-        this.ctx.fill();
-        this.ctx.restore();
-      } else if (this.aiSucking) {
-        const grad = this.ctx.createRadialGradient(rightFace - 10, this.rightPadY, 8, rightFace - 10, this.rightPadY, 175);
-        grad.addColorStop(0, "rgba(80, 195, 255, 0.42)");
-        grad.addColorStop(1, "rgba(80, 195, 255, 0)");
-        this.ctx.save();
-        this.ctx.fillStyle = grad;
-        this.ctx.beginPath();
-        this.ctx.arc(rightFace - 10, this.rightPadY, 175, Math.PI * 0.52, Math.PI * 1.48);
-        this.ctx.lineTo(rightFace - 10, this.rightPadY);
-        this.ctx.closePath();
-        this.ctx.fill();
-        this.ctx.restore();
-      }
-
       this._drawGlowPaddle(
         PADDLE_MARGIN,
         this.leftPadY - PADDLE_H / 2,
@@ -1212,11 +1156,14 @@ class PlasmaPongApp {
       this.fpsFrames = 0;
     }
 
-    // Dynamic decay: moody dark nebula in menu, lush swirling plasma in gameplay!
+    // Dynamic fluid tuning: moody dark nebula in menu, fast swirling full-screen plasma in gameplay!
+    this.ambientTime += dt;
     if (this.mode === "single" || this.mode === "sandbox" || this.mode === "classic4p" || this.mode === "mp-playing") {
-      this.plasma.densityDecay = 0.994;
-      this.plasma.velocityDecay = 0.988;
+      this.plasma.advectScale = 64.0;
+      this.plasma.densityDecay = 0.996;
+      this.plasma.velocityDecay = 0.992;
     } else {
+      this.plasma.advectScale = 16.0;
       this.plasma.densityDecay = 0.984;
       this.plasma.velocityDecay = 0.978;
     }

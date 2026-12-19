@@ -4,8 +4,8 @@
 
 import { COLORMAP_LUTS } from "./colormaps.js";
 
-const MAX_VEL = 14.0;
-const MAX_DENS = 3.2;
+const MAX_VEL = 28.0;
+const MAX_DENS = 3.8;
 
 export class PlasmaFluid {
   constructor(width = 110, height = 72) {
@@ -30,20 +30,21 @@ export class PlasmaFluid {
     this.div = new Float32Array(this.size);
     this._tmp = new Float32Array(this.size);
 
-    // Balanced parameters so waves swirl clearly and fade back into deep black
+    // High-energy swirling fluid defaults (fast jets, vivid long-lived vortices)
     this.presIter = 16;
     this.diffIter = 4;
     this.viscIter = 2;
-    this.visc = 0.0008;
-    this.diff = 0.00018;
-    this.vorticity = 1.4;
+    this.visc = 0.00025;
+    this.diff = 0.00008;
+    this.vorticity = 0.9;
     this.vorticityEnabled = true;
     this.viscosityEnabled = false;
     this.buoyancyEnabled = false;
     this.gravityEnabled = false;
     this.jelloEnabled = false;
-    this.densityDecay = 0.984;
-    this.velocityDecay = 0.978;
+    this.densityDecay = 0.996;
+    this.velocityDecay = 0.992;
+    this.advectScale = 60.0;
 
     // Rendering options
     this.shaderMode = "plasma"; // "plasma" | "colormap" | "density" | "velocity" | "curl" | "pressure"
@@ -217,7 +218,8 @@ export class PlasmaFluid {
 
   _applyVorticityConfinement(dt) {
     const stride = this.w + 2;
-    const eps = this.vorticity;
+    // Scale up so curl confinement actively spins real mushroom clouds & eddies!
+    const eps = this.vorticity * 14.0;
 
     for (let j = 1; j <= this.h; ++j) {
       let idx = 1 + stride * j;
@@ -242,9 +244,9 @@ export class PlasmaFluid {
         if (len > 1e-5) {
           nx /= len;
           ny /= len;
-          const wVal = Math.max(-6, Math.min(6, this.curl[idx]));
-          this.u[idx] += eps * ny * wVal * dt;
-          this.v[idx] -= eps * nx * wVal * dt;
+          const wVal = Math.max(-5, Math.min(5, this.curl[idx]));
+          this.u[idx] = Math.max(-MAX_VEL, Math.min(MAX_VEL, this.u[idx] + eps * ny * wVal * dt));
+          this.v[idx] = Math.max(-MAX_VEL, Math.min(MAX_VEL, this.v[idx] - eps * nx * wVal * dt));
         }
       }
     }
@@ -294,7 +296,8 @@ export class PlasmaFluid {
   }
 
   _advect(bnd, d, d0, u, v, dt) {
-    const dt0 = dt * 16.0;
+    // Fast advection so plasma jets shoot across the full arena and curl into eddies
+    const dt0 = dt * this.advectScale;
     const maxX = this.w + 0.5;
     const maxY = this.h + 0.5;
     const stride = this.w + 2;
@@ -424,15 +427,15 @@ export class PlasmaFluid {
           gByte = lut[lutIdx + 1];
           bByte = lut[lutIdx + 2];
         } else {
-          // Moody dark-base plasma tone curve: velvety obsidian shadows, vivid neon cores only on real impacts
+          // Electric Plasma Pong tone curve: deep dark voids + rich saturated neon swirls
           const rr = this.r[idx];
           const gg = this.g[idx];
           const bb = this.b[idx];
-          const lum = rr * 0.3 + gg * 0.4 + bb * 0.3;
-          const core = lum > 1.5 ? (lum - 1.5) * 0.22 : 0;
-          rByte = Math.min(255, Math.floor(Math.pow(1 - Math.exp(-(rr + core) * 0.92), 1.25) * 255));
-          gByte = Math.min(255, Math.floor(Math.pow(1 - Math.exp(-(gg + core) * 0.92), 1.25) * 255));
-          bByte = Math.min(255, Math.floor(Math.pow(1 - Math.exp(-(bb + core) * 0.92), 1.25) * 255));
+          const lum = rr * 0.25 + gg * 0.4 + bb * 0.35;
+          const core = lum > 2.2 ? (lum - 2.2) * 0.16 : 0;
+          rByte = Math.min(255, Math.floor(Math.pow(1 - Math.exp(-(rr + core) * 1.1), 1.12) * 255));
+          gByte = Math.min(255, Math.floor(Math.pow(1 - Math.exp(-(gg + core) * 1.1), 1.12) * 255));
+          bByte = Math.min(255, Math.floor(Math.pow(1 - Math.exp(-(bb + core) * 1.1), 1.12) * 255));
         }
 
         if (this.lighting3d) {
