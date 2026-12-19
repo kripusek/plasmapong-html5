@@ -478,17 +478,6 @@ class PlasmaPongApp {
         this.ball.vy += curveY * STEP;
       }
 
-      // Strong instant LMB PUSH stream
-      if (pushing) {
-        const dx = this.ball.x - leftFace;
-        const dy = Math.abs(this.ball.y - this.leftPadY);
-        if (dx > -6 && dx < ARENA_W * 0.7 && dy < 120) {
-          const xFall = 1 - Math.max(0, dx) / (ARENA_W * 0.7);
-          const yFall = 1 - dy / 120;
-          this.ball.vx += 1550 * xFall * yFall * STEP;
-        }
-      }
-
       // Magnetic RMB SUCK pull → catches the ball when close!
       if (sucking) {
         const tx = leftFace + BALL_RADIUS + 6;
@@ -511,6 +500,31 @@ class PlasmaPongApp {
           const blend = Math.min(1, STEP * (6.5 + 5.5 * fall));
           this.ball.vx += (targetVx - this.ball.vx) * blend;
           this.ball.vy += (targetVy - this.ball.vy) * blend;
+        }
+      } else if (pushing) {
+        // Strong, unmistakable LMB PUSH plasma cone (can halt & reverse an incoming ball!)
+        const dx = this.ball.x - leftFace;
+        const dy = this.ball.y - this.leftPadY;
+        const dist = Math.hypot(Math.max(0, dx), dy);
+        const maxDist = ARENA_W * 0.85;
+        const coneHalfH = 120 + Math.max(0, dx) * 0.18;
+        if (dx > -10 && dist < maxDist && Math.abs(dy) < coneHalfH) {
+          const xFall = 1 - Math.max(0, dx) / maxDist;
+          const yFall = 1 - Math.abs(dy) / coneHalfH;
+          const power = (0.35 + 0.65 * xFall) * (0.4 + 0.6 * yFall);
+          // Push strongly away along a plasma cone from the paddle face
+          const targetVx = 580 + 240 * power;
+          const targetVy = this.ball.vy * 0.85 + Math.sign(dy || 1) * 45 * power;
+          const blend = Math.min(1, STEP * (5.2 * power + 2.0));
+          this.ball.vx += (targetVx - this.ball.vx) * blend;
+          this.ball.vy += (targetVy - this.ball.vy) * blend;
+        }
+        // Cap max push speed so ball stays readable & playable
+        const pSpd = Math.hypot(this.ball.vx, this.ball.vy);
+        if (pSpd > 820) {
+          const s = 820 / pSpd;
+          this.ball.vx *= s;
+          this.ball.vy *= s;
         }
       } else {
         // Smooth relaxation toward rally target speed so ball never stalls or drags
@@ -663,6 +677,17 @@ class PlasmaPongApp {
         pal.jet[2] * strength,
         this.mouse.left ? 6 : 4
       );
+      if (this.mouse.left) {
+        // Repel ball away from cursor in Sandbox when holding LMB (mirror of RMB attract)
+        const dx = this.ball.x - this.mouse.x;
+        const dy = this.ball.y - this.mouse.y;
+        const dist = Math.hypot(dx, dy) + 1;
+        if (dist < 320) {
+          const repel = 920 * (1 - dist / 320) * dt;
+          this.ball.vx += (dx / dist) * repel;
+          this.ball.vy += (dy / dist) * repel;
+        }
+      }
     }
 
     if (this.mouse.right) {
