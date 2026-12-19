@@ -67,6 +67,175 @@ function paddleBounds(slot) {
   };
 }
 
+// Lightweight 2D Stable Fluids velocity field for multiplayer ball physics
+class ServerFluid {
+  constructor(w = 40, h = 30, iter = 3) {
+    this.w = w;
+    this.h = h;
+    this.iter = iter;
+    this.size = (w + 2) * (h + 2);
+    this.u = new Float32Array(this.size);
+    this.v = new Float32Array(this.size);
+    this.uPrev = new Float32Array(this.size);
+    this.vPrev = new Float32Array(this.size);
+  }
+
+  clear() {
+    this.u.fill(0);
+    this.v.fill(0);
+    this.uPrev.fill(0);
+    this.vPrev.fill(0);
+  }
+
+  addSplat(nx, ny, fx, fy, radius = 3) {
+    const cx = Math.max(1, Math.min(this.w, Math.round(nx * this.w)));
+    const cy = Math.max(1, Math.min(this.h, Math.round(ny * this.h)));
+    const r2 = radius * radius;
+    const invSigma = 1 / Math.max(0.9, r2 * 0.5);
+    const stride = this.w + 2;
+    for (let dy = -radius; dy <= radius; ++dy) {
+      const y = cy + dy;
+      if (y < 1 || y > this.h) continue;
+      for (let dx = -radius; dx <= radius; ++dx) {
+        const x = cx + dx;
+        if (x < 1 || x > this.w) continue;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > r2) continue;
+        const falloff = Math.exp(-d2 * invSigma);
+        const idx = x + stride * y;
+        this.u[idx] += fx * falloff;
+        this.v[idx] += fy * falloff;
+      }
+    }
+  }
+
+  sampleVelocity(nx, ny) {
+    const x = Math.max(1, Math.min(this.w, nx * this.w));
+    const y = Math.max(1, Math.min(this.h, ny * this.h));
+    const i0 = Math.floor(x);
+    const j0 = Math.floor(y);
+    const i1 = Math.min(this.w + 1, i0 + 1);
+    const j1 = Math.min(this.h + 1, j0 + 1);
+    const s1 = x - i0;
+    const s0 = 1 - s1;
+    const t1 = y - j0;
+    const t0 = 1 - t1;
+    const stride = this.w + 2;
+    const i00 = i0 + stride * j0;
+    const i01 = i0 + stride * j1;
+    const i10 = i1 + stride * j0;
+    const i11 = i1 + stride * j1;
+    return {
+      x: s0 * (t0 * this.u[i00] + t1 * this.u[i01]) + s1 * (t0 * this.u[i10] + t1 * this.u[i11]),
+      y: s0 * (t0 * this.v[i00] + t1 * this.v[i01]) + s1 * (t0 * this.v[i10] + t1 * this.v[i11]),
+    };
+  }
+
+  step(dt) {
+    let tmp = this.uPrev; this.uPrev = this.u; this.u = tmp;
+    this._diffuse(1, this.u, this.uPrev, 0.00005, dt);
+    tmp = this.vPrev; this.vPrev = this.v; this.v = tmp;
+    this._diffuse(2, this.v, this.vPrev, 0.00005, dt);
+    this._project(this.u, this.v, this.uPrev, this.vPrev);
+    tmp = this.uPrev; this.uPrev = this.u; this.u = tmp;
+    tmp = this.vPrev; this.vPrev = this.v; this.v = tmp;
+    this._advect(1, this.u, this.uPrev, this.uPrev, this.vPrev, dt);
+    this._advect(2, this.v, this.vPrev, this.uPrev, this.vPrev, dt);
+    this._project(this.u, this.v, this.uPrev, this.vPrev);
+    for (let i = 0; i < this.size; ++i) {
+      this.u[i] *= 0.985;
+      this.v[i] *= 0.985;
+    }
+  }
+
+  _diffuse(bnd, x, x0, diff, dt) {
+    const a = dt * diff * this.w * this.h;
+    const c = 1 + 4 * a;
+    const stride = this.w + 2;
+    for (let k = 0; k < this.iter; ++k) {
+      for (let j = 1; j <= this.h; ++j) {
+        let idx = 1 + stride * j;
+        for (let i = 1; i <= this.w; ++i, ++idx) {
+          x[idx] = (x0[idx] + a * (x[idx - 1] + x[idx + 1] + x[idx - stride] + x[idx + stride])) / c;
+        }
+      }
+      this._setBnd(bnd, x);
+    }
+  }
+
+  _advect(bnd, d, d0, u, v, dt) {
+    const dt0x = dt * this.w;
+    const dt0y = dt * this.h;
+    const maxX = this.w + 0.5;
+    const maxY = this.h + 0.5;
+    const stride = this.w + 2;
+    for (let j = 1; j <= this.h; ++j) {
+      let idx = 1 + stride * j;
+      for (let i = 1; i <= this.w; ++i, ++idx) {
+        let x = Math.max(0.5, Math.min(maxX, i - dt0x * u[idx]));
+        let y = Math.max(0.5, Math.min(maxY, j - dt0y * v[idx]));
+        const i0 = Math.floor(x);
+        const j0 = Math.floor(y);
+        const s1 = x - i0;
+        const t1 = y - j0;
+        const r0 = stride * j0;
+        const r1 = stride * (j0 + 1);
+        d[idx] = (1 - s1) * ((1 - t1) * d0[i0 + r0] + t1 * d0[i0 + r1]) + s1 * ((1 - t1) * d0[i0 + 1 + r0] + t1 * d0[i0 + 1 + r1]);
+      }
+    }
+    this._setBnd(bnd, d);
+  }
+
+  _project(u, v, p, div) {
+    const stride = this.w + 2;
+    const hx = 1 / this.w;
+    const hy = 1 / this.h;
+    for (let j = 1; j <= this.h; ++j) {
+      let idx = 1 + stride * j;
+      for (let i = 1; i <= this.w; ++i, ++idx) {
+        div[idx] = -0.5 * (hx * (u[idx + 1] - u[idx - 1]) + hy * (v[idx + stride] - v[idx - stride]));
+        p[idx] = 0;
+      }
+    }
+    this._setBnd(0, div);
+    this._setBnd(0, p);
+    for (let k = 0; k < this.iter; ++k) {
+      for (let j = 1; j <= this.h; ++j) {
+        let idx = 1 + stride * j;
+        for (let i = 1; i <= this.w; ++i, ++idx) {
+          p[idx] = (div[idx] + p[idx - 1] + p[idx + 1] + p[idx - stride] + p[idx + stride]) * 0.25;
+        }
+      }
+      this._setBnd(0, p);
+    }
+    for (let j = 1; j <= this.h; ++j) {
+      let idx = 1 + stride * j;
+      for (let i = 1; i <= this.w; ++i, ++idx) {
+        u[idx] -= 0.5 * this.w * (p[idx + 1] - p[idx - 1]);
+        v[idx] -= 0.5 * this.h * (p[idx + stride] - p[idx - stride]);
+      }
+    }
+    this._setBnd(1, u);
+    this._setBnd(2, v);
+  }
+
+  _setBnd(b, x) {
+    const stride = this.w + 2;
+    for (let i = 1; i <= this.w; ++i) {
+      x[i] = b === 2 ? -x[i + stride] : x[i + stride];
+      x[i + stride * (this.h + 1)] = b === 2 ? -x[i + stride * this.h] : x[i + stride * this.h];
+    }
+    for (let j = 1; j <= this.h; ++j) {
+      x[stride * j] = b === 1 ? -x[1 + stride * j] : x[1 + stride * j];
+      x[this.w + 1 + stride * j] = b === 1 ? -x[this.w + stride * j] : x[this.w + stride * j];
+    }
+    x[0] = 0.5 * (x[1] + x[stride]);
+    x[this.w + 1] = 0.5 * (x[this.w] + x[this.w + 1 + stride]);
+    x[stride * (this.h + 1)] = 0.5 * (x[1 + stride * (this.h + 1)] + x[stride * this.h]);
+    x[this.w + 1 + stride * (this.h + 1)] = 0.5 * (x[this.w + stride * (this.h + 1)] + x[this.w + 1 + stride * this.h]);
+  }
+}
+
 export class GameRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -79,6 +248,8 @@ export class GameRoom extends DurableObject {
     this.lastTickMs = 0;
     this.accumulator = 0;
     this.tickTimer = null;
+    this.fluid = new ServerFluid(40, 30, 3);
+    this.actions = [0, 0, 0, 0];
 
     this._resetEntities();
   }
@@ -104,6 +275,8 @@ export class GameRoom extends DurableObject {
     this.missedBy = null;
     this.paused = false;
     this.accumulator = 0;
+    this.actions = [0, 0, 0, 0];
+    this.fluid?.clear();
   }
 
   async fetch(request) {
@@ -132,6 +305,7 @@ export class GameRoom extends DurableObject {
       name,
       slot: freeSlot,
       ready: false,
+      action: 0,
       targetPos: freeSlot === TOP || freeSlot === BOTTOM ? BALL_START_X : BALL_START_Y,
     };
 
@@ -276,6 +450,9 @@ export class GameRoom extends DurableObject {
         if (!Number.isFinite(val)) return;
         const bounds = paddleBounds(player.slot);
         player.targetPos = clamp(Math.trunc(val), bounds.min, bounds.max);
+        if (msg.action === 1 || msg.action === 2 || msg.action === 0) {
+          player.action = msg.action;
+        }
         break;
       }
 
@@ -404,8 +581,46 @@ export class GameRoom extends DurableObject {
     }
 
     const humanBySlot = new Map();
+    this.actions = [0, 0, 0, 0];
     for (const p of this.players.values()) {
       humanBySlot.set(p.slot, p);
+      this.actions[p.slot] = p.action || 0;
+    }
+
+    if (!this.paused) {
+      // Inject player LMB push / RMB suck plasma jets + fluid step
+      const jetSpots = [
+        [this.paddles[0].x / WIDTH, 24 / HEIGHT, 0, 12],
+        [this.paddles[1].x / WIDTH, 456 / HEIGHT, 0, -12],
+        [24 / WIDTH, this.paddles[2].y / HEIGHT, 12, 0],
+        [616 / WIDTH, this.paddles[3].y / HEIGHT, -12, 0],
+      ];
+      for (let s = 0; s < 4; ++s) {
+        if (this.actions[s] === 1) {
+          const [jx, jy, fx, fy] = jetSpots[s];
+          this.fluid.addSplat(jx, jy, fx, fy, 3);
+        } else if (this.actions[s] === 2) {
+          const [jx, jy, fx, fy] = jetSpots[s];
+          this.fluid.addSplat(jx, jy, -fx * 0.9, -fy * 0.9, 3);
+        }
+      }
+      this.fluid.step(SNAPSHOT_INTERVAL_MS / 1000.0);
+
+      // Apply fluid force to ball velocity
+      const fv = this.fluid.sampleVelocity(this.ball.x / WIDTH, this.ball.y / HEIGHT);
+      const dtSec = Math.min(0.08, delta);
+      this.ball.vx += clamp(fv.x * 260, -450, 450) * dtSec;
+      this.ball.vy += clamp(fv.y * 260, -450, 450) * dtSec;
+      const spd = Math.hypot(this.ball.vx, this.ball.vy);
+      if (spd > 280) {
+        const s = 280 / spd;
+        this.ball.vx *= s;
+        this.ball.vy *= s;
+      } else if (spd < BASE_SPEED && spd > 0.1) {
+        const s = BASE_SPEED / spd;
+        this.ball.vx *= s;
+        this.ball.vy *= s;
+      }
     }
 
     while (this.accumulator >= PHYSICS_STEP) {
@@ -480,6 +695,7 @@ export class GameRoom extends DurableObject {
       bounces: this.bounces,
       missedBy: this.missedBy,
       ball: { x: this.ball.x, y: this.ball.y },
+      actions: this.actions,
       paddles: [
         this.paddles[0].x,
         this.paddles[1].x,

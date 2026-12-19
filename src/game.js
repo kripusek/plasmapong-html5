@@ -893,7 +893,28 @@ class PlasmaPongApp {
       this.paletteIdx = (this.paletteIdx + 1) % PALETTES.length;
       this.plasma.addSplat(bx, by, vx * 1.4, vy * 1.4, pal.ball[0] * 1.8, pal.ball[1] * 1.8, pal.ball[2] * 1.8, 7);
     }
-    this.plasma.addSplat(bx, by, vx * 0.9, vy * 0.9, pal.ball[0] * 0.9, pal.ball[1] * 0.9, pal.ball[2] * 0.9, 4);
+
+    // Render synchronized LMB PUSH / RMB SUCK plasma jets for all 4 multiplayer paddles
+    const actions = this.mpState.actions || [0, 0, 0, 0];
+    const p = this.mpState.paddles || [320, 320, 240, 240];
+    const jetSpots = [
+      [p[0] / 640, 24 / 480, 0, 26],
+      [p[1] / 640, 456 / 480, 0, -26],
+      [24 / 640, p[2] / 480, 26, 0],
+      [616 / 640, p[3] / 480, -26, 0],
+    ];
+    for (let s = 0; s < 4; ++s) {
+      const act = actions[s];
+      if (act === 1) {
+        const [jx, jy, fx, fy] = jetSpots[s];
+        this.plasma.addSplat(jx, jy, fx, fy, pal.jet[0] * 1.1, pal.jet[1] * 1.1, pal.jet[2] * 1.1, 5);
+      } else if (act === 2) {
+        const [jx, jy, fx, fy] = jetSpots[s];
+        this.plasma.addSplat(jx, jy, -fx * 0.85, -fy * 0.85, pal.suck[0] * 1.1, pal.suck[1] * 1.1, pal.suck[2] * 1.1, 5);
+      }
+    }
+
+    this.plasma.addSplat(bx, by, vx * 0.45, vy * 0.45, pal.ball[0] * 0.9, pal.ball[1] * 0.9, pal.ball[2] * 0.9, 4);
     this.plasma.step(dt);
   }
 
@@ -1122,7 +1143,15 @@ class PlasmaPongApp {
       const raw = isHoriz ? Math.floor(nx * 639) : Math.floor(ny * 479);
       const clamped = Math.max(minBound, Math.min(maxBound, raw));
       this.mpLocalPaddlePos = clamped;
-      this.mp.sendInput(clamped);
+      const action = this.mouse.left ? 1 : this.mouse.right ? 2 : 0;
+      this.mp.sendInput(clamped, action);
+    }
+  }
+
+  _syncMpAction() {
+    if (this.mode === "mp-playing" && this.mp.mySlot !== null && this.mpLocalPaddlePos !== null) {
+      const action = this.mouse.left ? 1 : this.mouse.right ? 2 : 0;
+      this.mp.sendInput(this.mpLocalPaddlePos, action);
     }
   }
 
@@ -1211,10 +1240,12 @@ class PlasmaPongApp {
     window.addEventListener("mousedown", (e) => {
       if (e.button === 0) this.mouse.left = true;
       if (e.button === 2) this.mouse.right = true;
+      this._syncMpAction();
     });
     window.addEventListener("mouseup", (e) => {
       if (e.button === 0) this.mouse.left = false;
       if (e.button === 2) this.mouse.right = false;
+      this._syncMpAction();
     });
 
     window.addEventListener("keydown", (e) => {

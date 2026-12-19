@@ -45,7 +45,9 @@ export class MultiplayerClient {
     this.isHost = false;
     this.lastInputSent = 0;
     this.lastSentPos = null;
+    this.lastSentAction = 0;
     this.pendingPos = null;
+    this.pendingAction = 0;
     this.flushTimer = null;
   }
 
@@ -133,7 +135,9 @@ export class MultiplayerClient {
       this.flushTimer = null;
     }
     this.pendingPos = null;
+    this.pendingAction = 0;
     this.lastSentPos = null;
+    this.lastSentAction = 0;
     if (this.ws) {
       const old = this.ws;
       this.ws = null;
@@ -155,34 +159,38 @@ export class MultiplayerClient {
     }
   }
 
-  sendInput(pos) {
+  sendInput(pos, action = 0) {
     const cleanPos = Math.trunc(pos);
-    if (cleanPos === this.lastSentPos && this.pendingPos === null) return;
+    const cleanAction = action === 1 || action === 2 ? action : 0;
+    if (cleanPos === this.lastSentPos && cleanAction === this.lastSentAction && this.pendingPos === null) return;
 
     const now = performance.now();
     const elapsed = now - this.lastInputSent;
-    if (elapsed >= 16) {
-      this._emitInput(cleanPos, now);
+    if (elapsed >= 16 || cleanAction !== this.lastSentAction) {
+      this._emitInput(cleanPos, cleanAction, now);
     } else {
       // Always schedule a trailing flush so the final stopped position is never dropped
       this.pendingPos = cleanPos;
+      this.pendingAction = cleanAction;
       if (this.flushTimer === null) {
         this.flushTimer = setTimeout(() => {
           this.flushTimer = null;
           if (this.pendingPos !== null) {
             const p = this.pendingPos;
+            const a = this.pendingAction;
             this.pendingPos = null;
-            this._emitInput(p, performance.now());
+            this._emitInput(p, a, performance.now());
           }
         }, Math.max(4, 16 - elapsed));
       }
     }
   }
 
-  _emitInput(pos, now) {
+  _emitInput(pos, action, now) {
     this.lastInputSent = now;
     this.lastSentPos = pos;
-    this.send({ type: "input", pos });
+    this.lastSentAction = action;
+    this.send({ type: "input", pos, action });
   }
 
   setSlot(slot) {
