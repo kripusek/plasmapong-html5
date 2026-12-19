@@ -113,6 +113,8 @@ class PlasmaPongApp {
     this.leftPadPrevY = ARENA_H / 2;
     this.rightPadPrevY = ARENA_H / 2;
     this.ball = { x: ARENA_W / 2, y: ARENA_H / 2, vx: 340, vy: 185 };
+    this.physicsAccum = 0;
+    this.targetBallSpeed = 360;
 
     // Classic 4P state
     this.c4 = {
@@ -277,8 +279,9 @@ class PlasmaPongApp {
   }
 
   _serveBall(dirX = 1) {
-    const speed = 320 + (this.level - 1) * 28;
-    const angle = (Math.random() - 0.5) * 0.95;
+    const speed = 350 + (this.level - 1) * 26;
+    this.targetBallSpeed = speed;
+    const angle = (Math.random() - 0.5) * 0.72;
     this.ball.x = ARENA_W / 2;
     this.ball.y = ARENA_H / 2;
     this.ball.vx = Math.cos(angle) * speed * dirX;
@@ -303,219 +306,253 @@ class PlasmaPongApp {
     if (this.paused || this.gameOver) return;
 
     const pal = this._pal();
-
-    // Left paddle (Player) follows mouse Y smoothly
-    this.leftPadPrevY = this.leftPadY;
     const minY = PADDLE_H / 2 + 34;
     const maxY = ARENA_H - PADDLE_H / 2 - 14;
+    const leftFace = PADDLE_MARGIN + PADDLE_W;
+    const rightFace = ARENA_W - PADDLE_MARGIN - PADDLE_W;
+    const wallTop = 34 + BALL_RADIUS;
+    const wallBottom = ARENA_H - 6 - BALL_RADIUS;
+
+    // 1. Direct, instant mouse tracking for player's paddle (zero lag)
+    this.leftPadPrevY = this.leftPadY;
     this.leftPadY = Math.max(minY, Math.min(maxY, this.mouse.y));
     const padDy = this.leftPadY - this.leftPadPrevY;
+    const padVelY = dt > 0 ? Math.max(-900, Math.min(900, padDy / dt)) : 0;
 
-    if (Math.abs(padDy) > 0.5) {
+    // Visual paddle plasma wisp
+    if (Math.abs(padDy) > 0.6) {
       this.plasma.addSplat(
-        (PADDLE_MARGIN + PADDLE_W) / ARENA_W,
+        (leftFace + 4) / ARENA_W,
         this.leftPadY / ARENA_H,
-        Math.abs(padDy) * 0.45,
-        padDy * 0.9,
-        pal.ball[0] * 0.55,
-        pal.ball[1] * 0.55,
-        pal.ball[2] * 0.55,
+        Math.min(18, Math.abs(padDy) * 0.5),
+        Math.max(-18, Math.min(18, padDy * 0.6)),
+        pal.ball[0] * 0.45,
+        pal.ball[1] * 0.45,
+        pal.ball[2] * 0.45,
         4
       );
     }
 
-    // LMB = PUSH plasma jet, RMB = SUCK plasma vortex (damped & predictable)
-    const pushing = this.mouse.left && this.energy > 2;
-    const sucking = this.mouse.right && this.energy > 2;
-    if (pushing) {
-      this.energy = Math.max(0, this.energy - dt * 26);
-      const nx = (PADDLE_MARGIN + PADDLE_W + 6) / ARENA_W;
-      const ny = this.leftPadY / ARENA_H;
-      this.plasma.addSplat(nx, ny, 38, padDy * 0.35, pal.jet[0] * 1.15, pal.jet[1] * 1.15, pal.jet[2] * 1.15, 5);
-      // Smooth forward cone push
-      const dyBall = Math.abs(this.ball.y - this.leftPadY);
-      if (this.ball.x > PADDLE_MARGIN && this.ball.x < ARENA_W * 0.62 && dyBall < 135) {
-        const xFall = 1 - this.ball.x / (ARENA_W * 0.65);
-        const yFall = 1 - dyBall / 135;
-        this.ball.vx += 720 * xFall * yFall * dt;
-        // Subtle centering push toward beam line
-        this.ball.vy += (this.ball.y - this.leftPadY) * 0.45 * yFall * dt;
-      }
-    } else if (sucking) {
-      this.energy = Math.max(0, this.energy - dt * 22);
-      const nx = (PADDLE_MARGIN + PADDLE_W + 18) / ARENA_W;
-      const ny = this.leftPadY / ARENA_H;
-      this.plasma.addSplat(nx, ny, -32, 0, pal.suck[0] * 1.0, pal.suck[1] * 1.0, pal.suck[2] * 1.0, 5);
-      // Smooth damped suction toward paddle face (no wild orbiting/slingshot!)
-      const tx = PADDLE_MARGIN + PADDLE_W + 26;
-      const ty = this.leftPadY;
-      const dx = tx - this.ball.x;
-      const dy = ty - this.ball.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > 14 && dist < ARENA_W * 0.72) {
-        const strength = 1 - dist / (ARENA_W * 0.72);
-        const desiredVx = (dx / dist) * 260;
-        const desiredVy = (dy / dist) * 260;
-        const blend = Math.min(1, dt * 3.8 * (0.4 + strength));
-        this.ball.vx += (desiredVx - this.ball.vx) * blend;
-        this.ball.vy += (desiredVy - this.ball.vy) * blend;
-      }
-    } else {
-      this.energy = Math.min(100, this.energy + dt * 22);
-    }
-
-    // Right paddle (AI) scales smoothly with level
+    // 2. Smooth AI paddle scaling with level
     this.rightPadPrevY = this.rightPadY;
-    const aiSpeed = 195 + this.level * 36;
-    const targetY = this.ball.y + (this.ball.vx > 0 ? this.ball.vy * 0.14 : 0);
-    const diff = targetY - this.rightPadY;
-    this.rightPadY += Math.max(-aiSpeed * dt, Math.min(aiSpeed * dt, diff));
+    const aiSpeed = 230 + this.level * 38;
+    const aimY = this.ball.vx > 0 ? this.ball.y : ARENA_H / 2;
+    const aiDiff = aimY - this.rightPadY;
+    this.rightPadY += Math.max(-aiSpeed * dt, Math.min(aiSpeed * dt, aiDiff));
     this.rightPadY = Math.max(minY, Math.min(maxY, this.rightPadY));
     const aiDy = this.rightPadY - this.rightPadPrevY;
     if (Math.abs(aiDy) > 0.6) {
       this.plasma.addSplat(
-        (ARENA_W - PADDLE_MARGIN - PADDLE_W) / ARENA_W,
+        (rightFace - 4) / ARENA_W,
         this.rightPadY / ARENA_H,
-        -Math.abs(aiDy) * 0.35,
-        aiDy * 0.85,
-        pal.jet[0] * 0.4,
-        pal.jet[1] * 0.4,
-        pal.jet[2] * 0.4,
+        -Math.min(14, Math.abs(aiDy) * 0.4),
+        Math.max(-14, Math.min(14, aiDy * 0.5)),
+        pal.jet[0] * 0.35,
+        pal.jet[1] * 0.35,
+        pal.jet[2] * 0.35,
         4
       );
     }
 
-    // Apply real Navier-Stokes fluid velocity force to the ball
-    // Measured: selfWake ≈ 0.7, PUSH/SUCK jet ≈ 7.5 → ×85 gives strong curving without runaway!
-    if (this.fluidForceEnabled) {
-      const fv = this.plasma.sampleVelocity(this.ball.x / ARENA_W, this.ball.y / ARENA_H);
-      const fx = Math.max(-1100, Math.min(1100, fv.x * 85));
-      const fy = Math.max(-1100, Math.min(1100, fv.y * 85));
-      this.ball.vx += fx * dt;
-      this.ball.vy += fy * dt;
-    }
+    // 3. Responsive PUSH (LMB) & SUCK (RMB) directly from player's paddle
+    const pushing = this.mouse.left && this.energy > 1;
+    const sucking = this.mouse.right && this.energy > 1;
 
-    // Clamp ball speed
-    const spd = Math.hypot(this.ball.vx, this.ball.vy);
-    const minSpd = sucking ? 45 : 195;
-    const maxSpd = 680 + this.level * 22;
-    if (spd < minSpd && spd > 0.1) {
-      const s = minSpd / spd;
-      this.ball.vx *= s;
-      this.ball.vy *= s;
-    } else if (spd > maxSpd) {
-      const s = maxSpd / spd;
-      this.ball.vx *= s;
-      this.ball.vy *= s;
-    }
-
-    // Prevent permanent vertical trapping when not actively sucking
-    if (!sucking && Math.abs(this.ball.vx) < 95) {
-      this.ball.vx = (this.ball.vx >= 0 ? 1 : -1) * 95;
-    }
-
-    // Move ball
-    this.ball.x += this.ball.vx * dt;
-    this.ball.y += this.ball.vy * dt;
-
-    // Top / bottom wall bounce (below HUD bar)
-    const wallTop = 34 + BALL_RADIUS;
-    const wallBottom = ARENA_H - 6 - BALL_RADIUS;
-    if (this.ball.y < wallTop) {
-      this.ball.y = wallTop;
-      this.ball.vy = Math.abs(this.ball.vy);
-      this.plasma.addSplat(this.ball.x / ARENA_W, 0.06, this.ball.vx * 0.04, 14, pal.ball[0], pal.ball[1], pal.ball[2], 4);
-    } else if (this.ball.y > wallBottom) {
-      this.ball.y = wallBottom;
-      this.ball.vy = -Math.abs(this.ball.vy);
-      this.plasma.addSplat(this.ball.x / ARENA_W, 0.96, this.ball.vx * 0.04, -14, pal.ball[0], pal.ball[1], pal.ball[2], 4);
-    }
-
-    // Left paddle collision
-    const leftFace = PADDLE_MARGIN + PADDLE_W;
-    if (
-      this.ball.vx < 0 &&
-      this.ball.x - BALL_RADIUS <= leftFace &&
-      this.ball.x - BALL_RADIUS >= PADDLE_MARGIN - 12 &&
-      Math.abs(this.ball.y - this.leftPadY) <= PADDLE_H / 2 + BALL_RADIUS
-    ) {
-      const rel = (this.ball.y - this.leftPadY) / (PADDLE_H / 2);
-      const nextSpd = Math.min(maxSpd, Math.hypot(this.ball.vx, this.ball.vy) * 1.04);
-      const angle = rel * 0.9;
-      this.ball.x = leftFace + BALL_RADIUS;
-      this.ball.vx = Math.cos(angle) * nextSpd;
-      const spin = Math.max(-180, Math.min(180, padDy * 4.5));
-      this.ball.vy = Math.sin(angle) * nextSpd + spin;
+    if (pushing) {
+      this.energy = Math.max(0, this.energy - dt * 24);
       this.plasma.addSplat(
-        this.ball.x / ARENA_W,
-        this.ball.y / ARENA_H,
-        28,
-        rel * 16,
-        pal.ball[0] * 1.8,
-        pal.ball[1] * 1.8,
-        pal.ball[2] * 1.8,
-        7
+        (leftFace + 10) / ARENA_W,
+        this.leftPadY / ARENA_H,
+        36,
+        padVelY * 0.015,
+        pal.jet[0] * 1.1,
+        pal.jet[1] * 1.1,
+        pal.jet[2] * 1.1,
+        5
       );
-      this.enemyBar = Math.min(100, this.enemyBar + 10);
-    }
-
-    // Right paddle collision
-    const rightFace = ARENA_W - PADDLE_MARGIN - PADDLE_W;
-    if (
-      this.ball.vx > 0 &&
-      this.ball.x + BALL_RADIUS >= rightFace &&
-      this.ball.x + BALL_RADIUS <= ARENA_W - PADDLE_MARGIN + 12 &&
-      Math.abs(this.ball.y - this.rightPadY) <= PADDLE_H / 2 + BALL_RADIUS
-    ) {
-      const rel = (this.ball.y - this.rightPadY) / (PADDLE_H / 2);
-      const nextSpd = Math.min(maxSpd, Math.hypot(this.ball.vx, this.ball.vy) * 1.03);
-      const angle = rel * 0.85;
-      this.ball.x = rightFace - BALL_RADIUS;
-      this.ball.vx = -Math.cos(angle) * nextSpd;
-      const aiSpin = Math.max(-150, Math.min(150, aiDy * 4.0));
-      this.ball.vy = Math.sin(angle) * nextSpd + aiSpin;
+    } else if (sucking) {
+      this.energy = Math.max(0, this.energy - dt * 20);
       this.plasma.addSplat(
-        this.ball.x / ARENA_W,
-        this.ball.y / ARENA_H,
-        -28,
-        rel * 16,
-        pal.jet[0] * 1.7,
-        pal.jet[1] * 1.7,
-        pal.jet[2] * 1.7,
-        7
+        (leftFace + 22) / ARENA_W,
+        this.leftPadY / ARENA_H,
+        -30,
+        0,
+        pal.suck[0] * 0.95,
+        pal.suck[1] * 0.95,
+        pal.suck[2] * 0.95,
+        5
       );
+    } else {
+      this.energy = Math.min(100, this.energy + dt * 28);
     }
 
-    // Score / Miss
-    if (this.ball.x < -BALL_RADIUS) {
-      this.lives -= 1;
-      this.aiScore += 1;
-      this.plasma.addSplat(0.05, this.ball.y / ARENA_H, 22, 0, 2.5, 0.3, 0.4, 9);
-      if (this.lives <= 0) {
-        this.gameOver = true;
-        this._saveHighScore(this.score);
-        this._updateOverlay();
+    // 4. Fixed-timestep ball physics (120 Hz) for crisp, identical feel on every monitor
+    const STEP = 1 / 120;
+    this.physicsAccum = Math.min(0.05, this.physicsAccum + dt);
+
+    while (this.physicsAccum >= STEP) {
+      this.physicsAccum -= STEP;
+
+      // Subtle, responsive fluid curve (never stalls or explodes!)
+      if (this.fluidForceEnabled) {
+        const fv = this.plasma.sampleVelocity(this.ball.x / ARENA_W, this.ball.y / ARENA_H);
+        const curveX = Math.max(-240, Math.min(240, fv.x * 22));
+        const curveY = Math.max(-240, Math.min(240, fv.y * 22));
+        this.ball.vx += curveX * STEP;
+        this.ball.vy += curveY * STEP;
+      }
+
+      // Instant LMB PUSH force in a crisp forward beam
+      if (pushing) {
+        const dx = this.ball.x - leftFace;
+        const dy = Math.abs(this.ball.y - this.leftPadY);
+        if (dx > -6 && dx < ARENA_W * 0.65 && dy < 110) {
+          const xFall = 1 - Math.max(0, dx) / (ARENA_W * 0.65);
+          const yFall = 1 - dy / 110;
+          this.ball.vx += 1350 * xFall * yFall * STEP;
+        }
+      }
+
+      // Instant RMB SUCK magnetic pull that cleanly slows & guides the ball to your paddle face
+      if (sucking) {
+        const tx = leftFace + BALL_RADIUS + 8;
+        const ty = this.leftPadY;
+        const dx = tx - this.ball.x;
+        const dy = ty - this.ball.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < ARENA_W * 0.72) {
+          const fall = 1 - dist / (ARENA_W * 0.72);
+          if (dist > 6) {
+            const targetVx = (dx / dist) * (240 + 180 * fall);
+            const targetVy = (dy / dist) * (240 + 180 * fall);
+            const blend = Math.min(1, STEP * (5.5 + 4.5 * fall));
+            this.ball.vx += (targetVx - this.ball.vx) * blend;
+            this.ball.vy += (targetVy - this.ball.vy) * blend;
+          } else {
+            // Gently hold right at the paddle face while RMB is held
+            this.ball.vx *= 0.85;
+            this.ball.vy *= 0.85;
+            this.ball.y += (ty - this.ball.y) * 0.35;
+          }
+        }
       } else {
-        this._serveBall(1);
+        // Gently relax ball speed back toward the crisp rally target speed (arcade feel!)
+        const spd = Math.hypot(this.ball.vx, this.ball.vy);
+        if (spd > 1) {
+          const relaxed = spd + (this.targetBallSpeed - spd) * Math.min(1, STEP * 1.4);
+          const s = relaxed / spd;
+          this.ball.vx *= s;
+          this.ball.vy *= s;
+        }
+        // Keep angle crisp (avoid boring nearly-vertical loops)
+        if (Math.abs(this.ball.vx) < 160) {
+          const signX = this.ball.vx >= 0 ? 1 : -1;
+          this.ball.vx = signX * 160;
+        }
       }
-    } else if (this.ball.x > ARENA_W + BALL_RADIUS) {
-      this.score += 1;
-      this._saveHighScore(this.score);
-      this.enemyBar = 0;
-      if (this.score % 2 === 0) {
-        this.level += 1;
-        this.paletteIdx = (this.paletteIdx + 1) % PALETTES.length;
+
+      const prevX = this.ball.x;
+      this.ball.x += this.ball.vx * STEP;
+      this.ball.y += this.ball.vy * STEP;
+
+      // Top / bottom wall bounce
+      if (this.ball.y < wallTop) {
+        this.ball.y = wallTop;
+        this.ball.vy = Math.abs(this.ball.vy);
+        this.plasma.addSplat(this.ball.x / ARENA_W, 0.06, this.ball.vx * 0.025, 10, pal.ball[0] * 0.8, pal.ball[1] * 0.8, pal.ball[2] * 0.8, 3);
+      } else if (this.ball.y > wallBottom) {
+        this.ball.y = wallBottom;
+        this.ball.vy = -Math.abs(this.ball.vy);
+        this.plasma.addSplat(this.ball.x / ARENA_W, 0.96, this.ball.vx * 0.025, -10, pal.ball[0] * 0.8, pal.ball[1] * 0.8, pal.ball[2] * 0.8, 3);
       }
-      this.plasma.addSplat(0.95, this.ball.y / ARENA_H, -24, 0, pal.ball[0] * 2.0, pal.ball[1] * 2.0, pal.ball[2] * 2.0, 9);
-      this._serveBall(-1);
+
+      // Swept Left paddle collision (never tunnels!)
+      if (
+        this.ball.vx < 0 &&
+        prevX - BALL_RADIUS >= leftFace - 6 &&
+        this.ball.x - BALL_RADIUS <= leftFace &&
+        Math.abs(this.ball.y - this.leftPadY) <= PADDLE_H / 2 + BALL_RADIUS + 2
+      ) {
+        const rel = Math.max(-1, Math.min(1, (this.ball.y - this.leftPadY) / (PADDLE_H / 2)));
+        const maxAngle = 0.88; // ~50° max angle
+        const spinOffset = Math.max(-0.22, Math.min(0.22, padVelY / 2600));
+        const angle = Math.max(-0.98, Math.min(0.98, rel * maxAngle + spinOffset));
+        this.targetBallSpeed = Math.min(680, this.targetBallSpeed + 12);
+        const outSpeed = pushing ? Math.min(720, this.targetBallSpeed + 140) : this.targetBallSpeed;
+        this.ball.x = leftFace + BALL_RADIUS;
+        this.ball.vx = Math.cos(angle) * outSpeed;
+        this.ball.vy = Math.sin(angle) * outSpeed;
+        this.plasma.addSplat(
+          this.ball.x / ARENA_W,
+          this.ball.y / ARENA_H,
+          24,
+          rel * 12,
+          pal.ball[0] * 1.6,
+          pal.ball[1] * 1.6,
+          pal.ball[2] * 1.6,
+          6
+        );
+        this.enemyBar = Math.min(100, this.enemyBar + 10);
+      }
+
+      // Swept Right paddle collision
+      if (
+        this.ball.vx > 0 &&
+        prevX + BALL_RADIUS <= rightFace + 6 &&
+        this.ball.x + BALL_RADIUS >= rightFace &&
+        Math.abs(this.ball.y - this.rightPadY) <= PADDLE_H / 2 + BALL_RADIUS + 2
+      ) {
+        const rel = Math.max(-1, Math.min(1, (this.ball.y - this.rightPadY) / (PADDLE_H / 2)));
+        const angle = rel * 0.82;
+        this.targetBallSpeed = Math.min(680, this.targetBallSpeed + 10);
+        this.ball.x = rightFace - BALL_RADIUS;
+        this.ball.vx = -Math.cos(angle) * this.targetBallSpeed;
+        this.ball.vy = Math.sin(angle) * this.targetBallSpeed;
+        this.plasma.addSplat(
+          this.ball.x / ARENA_W,
+          this.ball.y / ARENA_H,
+          -24,
+          rel * 12,
+          pal.jet[0] * 1.5,
+          pal.jet[1] * 1.5,
+          pal.jet[2] * 1.5,
+          6
+        );
+      }
+
+      // Score / Miss
+      if (this.ball.x < -BALL_RADIUS) {
+        this.lives -= 1;
+        this.aiScore += 1;
+        this.plasma.addSplat(0.05, this.ball.y / ARENA_H, 22, 0, 2.5, 0.3, 0.4, 9);
+        if (this.lives <= 0) {
+          this.gameOver = true;
+          this._saveHighScore(this.score);
+          this._updateOverlay();
+        } else {
+          this._serveBall(1);
+        }
+        break;
+      } else if (this.ball.x > ARENA_W + BALL_RADIUS) {
+        this.score += 1;
+        this._saveHighScore(this.score);
+        this.enemyBar = 0;
+        if (this.score % 2 === 0) {
+          this.level += 1;
+          this.paletteIdx = (this.paletteIdx + 1) % PALETTES.length;
+        }
+        this.plasma.addSplat(0.95, this.ball.y / ARENA_H, -24, 0, pal.ball[0] * 2.0, pal.ball[1] * 2.0, pal.ball[2] * 2.0, 9);
+        this._serveBall(-1);
+        break;
+      }
     }
 
-    // Visual glowing ball wake (small velocity so it swirls without self-accelerating)
+    // Visual glowing ball wake (rich color, gentle velocity so it doesn't distort physics)
     this.plasma.addSplat(
       this.ball.x / ARENA_W,
       this.ball.y / ARENA_H,
-      this.ball.vx * 0.018,
-      this.ball.vy * 0.018,
+      this.ball.vx * 0.015,
+      this.ball.vy * 0.015,
       pal.ball[0] * 0.95,
       pal.ball[1] * 0.95,
       pal.ball[2] * 0.95,
