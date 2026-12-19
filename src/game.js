@@ -125,6 +125,8 @@ class PlasmaPongApp {
     // Multiplayer state
     this.mpLobby = null;
     this.mpState = null;
+    this.mpPaddleLength = 40; // updated automatically from server lobby.paddleLength
+    this.mpLocalPaddlePos = null; // instant client-side prediction for own paddle
     this.myReady = false;
     this.prevMpBall = null;
     this.prevMpBounces = 0;
@@ -322,35 +324,41 @@ class PlasmaPongApp {
       );
     }
 
-    // LMB = PUSH plasma jet, RMB = SUCK plasma vortex
+    // LMB = PUSH plasma jet, RMB = SUCK plasma vortex (damped & predictable)
     const pushing = this.mouse.left && this.energy > 2;
     const sucking = this.mouse.right && this.energy > 2;
     if (pushing) {
-      this.energy = Math.max(0, this.energy - dt * 28);
+      this.energy = Math.max(0, this.energy - dt * 26);
       const nx = (PADDLE_MARGIN + PADDLE_W + 6) / ARENA_W;
       const ny = this.leftPadY / ARENA_H;
-      this.plasma.addSplat(nx, ny, 42, padDy * 0.5, pal.jet[0] * 1.15, pal.jet[1] * 1.15, pal.jet[2] * 1.15, 5);
-      // Direct push impulse when ball is on the left half in front of the paddle
+      this.plasma.addSplat(nx, ny, 38, padDy * 0.35, pal.jet[0] * 1.15, pal.jet[1] * 1.15, pal.jet[2] * 1.15, 5);
+      // Smooth forward cone push
       const dyBall = Math.abs(this.ball.y - this.leftPadY);
-      if (this.ball.x > PADDLE_MARGIN && this.ball.x < ARENA_W * 0.6 && dyBall < 130) {
-        const falloff = 1 - dyBall / 130;
-        this.ball.vx += 560 * falloff * dt;
+      if (this.ball.x > PADDLE_MARGIN && this.ball.x < ARENA_W * 0.62 && dyBall < 135) {
+        const xFall = 1 - this.ball.x / (ARENA_W * 0.65);
+        const yFall = 1 - dyBall / 135;
+        this.ball.vx += 720 * xFall * yFall * dt;
+        // Subtle centering push toward beam line
+        this.ball.vy += (this.ball.y - this.leftPadY) * 0.45 * yFall * dt;
       }
     } else if (sucking) {
-      this.energy = Math.max(0, this.energy - dt * 24);
+      this.energy = Math.max(0, this.energy - dt * 22);
       const nx = (PADDLE_MARGIN + PADDLE_W + 18) / ARENA_W;
       const ny = this.leftPadY / ARENA_H;
-      this.plasma.addSplat(nx, ny, -38, 0, pal.suck[0] * 1.0, pal.suck[1] * 1.0, pal.suck[2] * 1.0, 5);
-      // Pull ball toward player's paddle face
-      const tx = PADDLE_MARGIN + PADDLE_W + 24;
+      this.plasma.addSplat(nx, ny, -32, 0, pal.suck[0] * 1.0, pal.suck[1] * 1.0, pal.suck[2] * 1.0, 5);
+      // Smooth damped suction toward paddle face (no wild orbiting/slingshot!)
+      const tx = PADDLE_MARGIN + PADDLE_W + 26;
       const ty = this.leftPadY;
       const dx = tx - this.ball.x;
       const dy = ty - this.ball.y;
       const dist = Math.hypot(dx, dy);
-      if (dist > 12 && dist < ARENA_W * 0.72) {
-        const pull = 460 * (1 - dist / (ARENA_W * 0.72)) * dt;
-        this.ball.vx += (dx / dist) * pull;
-        this.ball.vy += (dy / dist) * pull;
+      if (dist > 14 && dist < ARENA_W * 0.72) {
+        const strength = 1 - dist / (ARENA_W * 0.72);
+        const desiredVx = (dx / dist) * 260;
+        const desiredVy = (dy / dist) * 260;
+        const blend = Math.min(1, dt * 3.8 * (0.4 + strength));
+        this.ball.vx += (desiredVx - this.ball.vx) * blend;
+        this.ball.vy += (desiredVy - this.ball.vy) * blend;
       }
     } else {
       this.energy = Math.min(100, this.energy + dt * 22);
@@ -377,17 +385,19 @@ class PlasmaPongApp {
       );
     }
 
-    // Apply fluid velocity field to ball
+    // Apply fluid velocity field to ball (clamped to prevent self-feedback explosion)
     if (this.fluidForceEnabled) {
       const fv = this.plasma.sampleVelocity(this.ball.x / ARENA_W, this.ball.y / ARENA_H);
-      this.ball.vx += fv.x * 11 * dt;
-      this.ball.vy += fv.y * 11 * dt;
+      const fx = Math.max(-180, Math.min(180, fv.x * 4.5));
+      const fy = Math.max(-180, Math.min(180, fv.y * 4.5));
+      this.ball.vx += fx * dt;
+      this.ball.vy += fy * dt;
     }
 
     // Clamp ball speed
     const spd = Math.hypot(this.ball.vx, this.ball.vy);
     const minSpd = 210;
-    const maxSpd = 680 + this.level * 22;
+    const maxSpd = 640 + this.level * 22;
     if (spd < minSpd && spd > 0.1) {
       const s = minSpd / spd;
       this.ball.vx *= s;
@@ -396,6 +406,11 @@ class PlasmaPongApp {
       const s = maxSpd / spd;
       this.ball.vx *= s;
       this.ball.vy *= s;
+    }
+
+    // Prevent vertical trapping (ensure meaningful horizontal speed)
+    if (Math.abs(this.ball.vx) < 110) {
+      this.ball.vx = (this.ball.vx >= 0 ? 1 : -1) * 110;
     }
 
     // Move ball
@@ -425,10 +440,11 @@ class PlasmaPongApp {
     ) {
       const rel = (this.ball.y - this.leftPadY) / (PADDLE_H / 2);
       const nextSpd = Math.min(maxSpd, Math.hypot(this.ball.vx, this.ball.vy) * 1.04);
-      const angle = rel * 0.95;
+      const angle = rel * 0.9;
       this.ball.x = leftFace + BALL_RADIUS;
       this.ball.vx = Math.cos(angle) * nextSpd;
-      this.ball.vy = Math.sin(angle) * nextSpd + padDy * 10;
+      const spin = Math.max(-180, Math.min(180, padDy * 4.5));
+      this.ball.vy = Math.sin(angle) * nextSpd + spin;
       this.plasma.addSplat(
         this.ball.x / ARENA_W,
         this.ball.y / ARENA_H,
@@ -452,10 +468,11 @@ class PlasmaPongApp {
     ) {
       const rel = (this.ball.y - this.rightPadY) / (PADDLE_H / 2);
       const nextSpd = Math.min(maxSpd, Math.hypot(this.ball.vx, this.ball.vy) * 1.03);
-      const angle = rel * 0.9;
+      const angle = rel * 0.85;
       this.ball.x = rightFace - BALL_RADIUS;
       this.ball.vx = -Math.cos(angle) * nextSpd;
-      this.ball.vy = Math.sin(angle) * nextSpd + aiDy * 8;
+      const aiSpin = Math.max(-150, Math.min(150, aiDy * 4.0));
+      this.ball.vy = Math.sin(angle) * nextSpd + aiSpin;
       this.plasma.addSplat(
         this.ball.x / ARENA_W,
         this.ball.y / ARENA_H,
@@ -492,12 +509,12 @@ class PlasmaPongApp {
       this._serveBall(-1);
     }
 
-    // Dramatic glowing ball wake
+    // Visual glowing ball wake (small velocity so it swirls without self-accelerating)
     this.plasma.addSplat(
       this.ball.x / ARENA_W,
       this.ball.y / ARENA_H,
-      this.ball.vx * 0.055,
-      this.ball.vy * 0.055,
+      this.ball.vx * 0.018,
+      this.ball.vy * 0.018,
       pal.ball[0] * 0.95,
       pal.ball[1] * 0.95,
       pal.ball[2] * 0.95,
@@ -548,10 +565,17 @@ class PlasmaPongApp {
     }
 
     const fv = this.plasma.sampleVelocity(this.ball.x / ARENA_W, this.ball.y / ARENA_H);
-    this.ball.vx += fv.x * 16 * dt;
-    this.ball.vy += fv.y * 16 * dt;
-    this.ball.vx *= 0.996;
-    this.ball.vy *= 0.996;
+    this.ball.vx += Math.max(-220, Math.min(220, fv.x * 5.0)) * dt;
+    this.ball.vy += Math.max(-220, Math.min(220, fv.y * 5.0)) * dt;
+    this.ball.vx *= 0.992;
+    this.ball.vy *= 0.992;
+
+    const sSpd = Math.hypot(this.ball.vx, this.ball.vy);
+    if (sSpd > 680) {
+      const s = 680 / sSpd;
+      this.ball.vx *= s;
+      this.ball.vy *= s;
+    }
 
     this.ball.x += this.ball.vx * dt;
     this.ball.y += this.ball.vy * dt;
@@ -758,21 +782,32 @@ class PlasmaPongApp {
     const pal = this._pal();
     const sx = ARENA_W / 640;
     const sy = ARENA_H / 480;
-    const pLenH = 88;
-    const pLenV = 78;
+    const pLenH = Math.max(40, this.mpPaddleLength * sx);
+    const pLenV = Math.max(40, this.mpPaddleLength * sy);
     const thick = 14;
 
-    const topX = state.paddles[0] * sx;
-    const botX = state.paddles[1] * sx;
-    const leftY = state.paddles[2] * sy;
-    const rightY = state.paddles[3] * sy;
+    // Instant client-side prediction for own paddle (0ms latency)
+    const paddles = [
+      state.paddles[0],
+      state.paddles[1],
+      state.paddles[2],
+      state.paddles[3],
+    ];
+    if (this.mp.mySlot !== null && this.mpLocalPaddlePos !== null) {
+      paddles[this.mp.mySlot] = this.mpLocalPaddlePos;
+    }
 
-    const mineFill = "rgba(255, 224, 92, 0.9)";
+    const topX = paddles[0] * sx;
+    const botX = paddles[1] * sx;
+    const leftY = paddles[2] * sy;
+    const rightY = paddles[3] * sy;
+
+    const mineFill = "rgba(255, 224, 92, 0.92)";
     const mineGlow = "#ffdd22";
 
     this._drawGlowPaddle(
       topX - pLenH / 2,
-      14,
+      10 * sy - thick / 2,
       pLenH,
       thick,
       this.mp.mySlot === 0 ? mineFill : pal.leftPad,
@@ -780,14 +815,14 @@ class PlasmaPongApp {
     );
     this._drawGlowPaddle(
       botX - pLenH / 2,
-      ARENA_H - 14 - thick,
+      469 * sy - thick / 2,
       pLenH,
       thick,
       this.mp.mySlot === 1 ? mineFill : pal.leftPad,
       this.mp.mySlot === 1 ? mineGlow : pal.leftGlow
     );
     this._drawGlowPaddle(
-      14,
+      10 * sx - thick / 2,
       leftY - pLenV / 2,
       thick,
       pLenV,
@@ -795,7 +830,7 @@ class PlasmaPongApp {
       this.mp.mySlot === 2 ? mineGlow : pal.rightGlow
     );
     this._drawGlowPaddle(
-      ARENA_W - 14 - thick,
+      629 * sx - thick / 2,
       rightY - pLenV / 2,
       thick,
       pLenV,
@@ -893,9 +928,15 @@ class PlasmaPongApp {
 
   _onMpLobby(lobby) {
     this.mpLobby = lobby;
+    if (typeof lobby.paddleLength === "number" && lobby.paddleLength > 0) {
+      this.mpPaddleLength = lobby.paddleLength;
+    } else {
+      this.mpPaddleLength = 40;
+    }
     if (lobby.phase === "lobby") {
       this.prevMpBall = null;
       this.prevMpBounces = 0;
+      this.mpLocalPaddlePos = null;
       this._setMode("lobby");
       this._renderLobby(lobby);
     } else if (lobby.phase === "playing") {
@@ -1073,8 +1114,14 @@ class PlasmaPongApp {
 
     if (this.mode === "mp-playing" && this.mp.mySlot !== null) {
       const slot = this.mp.mySlot;
-      const pos = slot === 0 || slot === 1 ? Math.floor(nx * 639) : Math.floor(ny * 479);
-      this.mp.sendInput(pos);
+      const half = Math.trunc(this.mpPaddleLength / 2);
+      const isHoriz = slot === 0 || slot === 1;
+      const minBound = 10 + half;
+      const maxBound = (isHoriz ? 640 : 480) - 10 - half - 1;
+      const raw = isHoriz ? Math.floor(nx * 639) : Math.floor(ny * 479);
+      const clamped = Math.max(minBound, Math.min(maxBound, raw));
+      this.mpLocalPaddlePos = clamped;
+      this.mp.sendInput(clamped);
     }
   }
 

@@ -30,7 +30,6 @@ body {
 #screen {
   width: 100vw;
   height: 100vh;
-  object-fit: cover;
   display: block;
   background: #02030a;
 }

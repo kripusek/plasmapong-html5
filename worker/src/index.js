@@ -7,10 +7,10 @@ const PHYSICS_RATE = 120;
 const PHYSICS_STEP = Math.fround(1.0 / PHYSICS_RATE);
 const BALL_START_X = Math.trunc(WIDTH / 2);
 const BALL_START_Y = Math.trunc(HEIGHT / 2);
-const PADDLE_LENGTH = 40;
-const HALF_PADDLE = Math.trunc(PADDLE_LENGTH / 2); // 20
+const PADDLE_LENGTH = 80;
+const HALF_PADDLE = Math.trunc(PADDLE_LENGTH / 2); // 40
 const MARGIN = 10;
-const BASE_SPEED = 100;
+const BASE_SPEED = 110;
 
 const SLOT_NAMES = ["TOP", "BOTTOM", "LEFT", "RIGHT"];
 const TOP = 0;
@@ -19,7 +19,7 @@ const LEFT = 2;
 const RIGHT = 3;
 
 const SNAPSHOT_INTERVAL_MS = 33; // ~30 Hz state broadcast
-const AI_MAX_STEP_PER_TICK = 2; // smooth, beatable AI tracking speed
+const AI_MAX_STEP_PER_TICK = 1; // fair, smooth AI tracking speed (120 px/s)
 
 function sign(num) {
   return num >= 0 ? 1 : -1;
@@ -463,6 +463,7 @@ export class GameRoom extends DurableObject {
       hostId: this.hostId,
       bounces: this.bounces,
       missedBy: this.missedBy,
+      paddleLength: PADDLE_LENGTH,
       slots,
     };
   }

@@ -44,6 +44,9 @@ export class MultiplayerClient {
     this.mySlot = null;
     this.isHost = false;
     this.lastInputSent = 0;
+    this.lastSentPos = null;
+    this.pendingPos = null;
+    this.flushTimer = null;
   }
 
   connect(serverUrl, roomCode, name) {
@@ -125,6 +128,12 @@ export class MultiplayerClient {
   }
 
   disconnect() {
+    if (this.flushTimer !== null) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
+    this.pendingPos = null;
+    this.lastSentPos = null;
     if (this.ws) {
       const old = this.ws;
       this.ws = null;
@@ -147,9 +156,32 @@ export class MultiplayerClient {
   }
 
   sendInput(pos) {
+    const cleanPos = Math.trunc(pos);
+    if (cleanPos === this.lastSentPos && this.pendingPos === null) return;
+
     const now = performance.now();
-    if (now - this.lastInputSent < 16) return; // cap at ~60 Hz
+    const elapsed = now - this.lastInputSent;
+    if (elapsed >= 16) {
+      this._emitInput(cleanPos, now);
+    } else {
+      // Always schedule a trailing flush so the final stopped position is never dropped
+      this.pendingPos = cleanPos;
+      if (this.flushTimer === null) {
+        this.flushTimer = setTimeout(() => {
+          this.flushTimer = null;
+          if (this.pendingPos !== null) {
+            const p = this.pendingPos;
+            this.pendingPos = null;
+            this._emitInput(p, performance.now());
+          }
+        }, Math.max(4, 16 - elapsed));
+      }
+    }
+  }
+
+  _emitInput(pos, now) {
     this.lastInputSent = now;
+    this.lastSentPos = pos;
     this.send({ type: "input", pos });
   }
 
