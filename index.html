@@ -9,9 +9,80 @@
 <body>
   <main class="screen-wrap">
     <canvas id="screen" width="640" height="480" aria-label="PlasmaPong"></canvas>
+
+    <!-- In-game HUD (only shown in multiplayer) -->
+    <div id="mp-hud" class="mp-hud hidden">
+      <span id="hud-room"></span>
+      <span id="hud-slot"></span>
+      <span id="hud-bounces">BOUNCES: 0</span>
+    </div>
+
+    <!-- Main Menu -->
+    <div id="menu-panel" class="panel">
+      <h1 class="title">PLASMAPONG <span class="ver">v0.5</span></h1>
+      <p class="subtitle">1:1 HTML5 PORT &bull; 4-PADDLE MULTIPLAYER</p>
+      <div class="btn-row">
+        <button id="btn-solo" class="btn btn-primary" type="button">PLAY SOLO</button>
+        <button id="btn-open-mp" class="btn" type="button">MULTIPLAYER</button>
+      </div>
+      <p class="hint">MOUSE: MOVE PADDLES &bull; SPACE: PAUSE &bull; ESC: MENU</p>
+    </div>
+
+    <!-- Multiplayer Connect Panel -->
+    <div id="mp-connect-panel" class="panel hidden">
+      <h2 class="panel-title">MULTIPLAYER LOBBY</h2>
+      <div class="form-grid">
+        <label class="field">
+          <span>NICKNAME</span>
+          <input id="input-name" type="text" maxlength="16" placeholder="Player" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>ROOM CODE</span>
+          <input id="input-room" type="text" maxlength="8" placeholder="ABCD" autocomplete="off" />
+        </label>
+        <label class="field field-wide">
+          <span>SERVER URL (WORKER WS)</span>
+          <input id="input-server" type="text" placeholder="wss://plasmapong-multiplayer.YOUR.workers.dev" autocomplete="off" />
+        </label>
+      </div>
+      <div id="mp-error" class="error-msg hidden"></div>
+      <div class="btn-row">
+        <button id="btn-create-room" class="btn btn-primary" type="button">CREATE ROOM</button>
+        <button id="btn-join-room" class="btn" type="button">JOIN ROOM</button>
+        <button id="btn-back-menu" class="btn btn-ghost" type="button">BACK</button>
+      </div>
+    </div>
+
+    <!-- Waiting Room Lobby -->
+    <div id="lobby-panel" class="panel hidden">
+      <div class="lobby-header">
+        <h2 class="panel-title">ROOM <span id="lobby-room-code" class="highlight">----</span></h2>
+        <button id="btn-copy-link" class="btn btn-sm" type="button">COPY LINK</button>
+      </div>
+      <p class="hint">CLICK AN EMPTY SLOT TO SWITCH SIDE &bull; EMPTY SLOTS = AI BOT</p>
+      <div id="slots-grid" class="slots-grid">
+        <button class="slot-card" data-slot="0" type="button"></button>
+        <button class="slot-card" data-slot="1" type="button"></button>
+        <button class="slot-card" data-slot="2" type="button"></button>
+        <button class="slot-card" data-slot="3" type="button"></button>
+      </div>
+      <div id="lobby-status" class="status-msg"></div>
+      <div class="btn-row">
+        <button id="btn-ready" class="btn" type="button">READY</button>
+        <button id="btn-start-mp" class="btn btn-primary hidden" type="button">START GAME</button>
+        <button id="btn-leave-room" class="btn btn-ghost" type="button">LEAVE</button>
+      </div>
+    </div>
+
+    <!-- Pause / Game Over Overlay -->
     <div id="overlay" class="overlay hidden" role="status" aria-live="polite">
       <div id="overlay-text" class="overlay-text"></div>
       <div id="overlay-hint" class="overlay-hint"></div>
+      <div id="overlay-actions" class="btn-row hidden">
+        <button id="btn-overlay-rematch" class="btn btn-primary" type="button">PLAY AGAIN</button>
+        <button id="btn-overlay-lobby" class="btn" type="button">LOBBY</button>
+        <button id="btn-overlay-menu" class="btn btn-ghost" type="button">MENU</button>
+      </div>
     </div>
   </main>
 
