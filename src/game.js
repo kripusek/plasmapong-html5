@@ -123,6 +123,12 @@ class PlasmaPongApp {
     this.ballCaught = false;
     this.wasSucking = false;
     this.aiJetTimer = 0;
+    this.aiEnergy = 100;
+    this.aiPushing = false;
+    this.aiSucking = false;
+    this.aiCaught = false;
+    this.aiHoldTimer = 0;
+    this.aiActionTimer = 0;
 
     // Classic 4P state
     this.c4 = {
@@ -296,6 +302,11 @@ class PlasmaPongApp {
     this.targetBallSpeed = speed;
     this.ballCaught = false;
     this.wasSucking = false;
+    this.aiPushing = false;
+    this.aiSucking = false;
+    this.aiCaught = false;
+    this.aiHoldTimer = 0;
+    this.aiEnergy = 100;
     const angle = (Math.random() - 0.5) * 0.72;
     this.ball.x = ARENA_W / 2;
     this.ball.y = ARENA_H / 2;
@@ -348,10 +359,10 @@ class PlasmaPongApp {
       );
     }
 
-    // 2. Smooth AI paddle scaling with level + occasional AI plasma jet
+    // 2. Active AI paddle with real Plasma Pong PUSH jets & SUCK → CATCH → BLAST!
     this.rightPadPrevY = this.rightPadY;
-    const aiSpeed = 230 + this.level * 38;
-    const aimY = this.ball.vx > 0 ? this.ball.y : ARENA_H / 2;
+    const aiSpeed = 240 + this.level * 40;
+    const aimY = this.aiCaught ? ARENA_H / 2 + Math.sin(this.ambientTime * 3) * 140 : this.ball.vx > 0 ? this.ball.y : ARENA_H / 2;
     const aiDiff = aimY - this.rightPadY;
     this.rightPadY += Math.max(-aiSpeed * dt, Math.min(aiSpeed * dt, aiDiff));
     this.rightPadY = Math.max(minY, Math.min(maxY, this.rightPadY));
@@ -360,28 +371,117 @@ class PlasmaPongApp {
       this.plasma.addSplat(
         (rightFace - 4) / ARENA_W,
         this.rightPadY / ARENA_H,
-        -Math.min(14, Math.abs(aiDy) * 0.4),
-        Math.max(-14, Math.min(14, aiDy * 0.5)),
-        pal.jet[0] * 0.35,
-        pal.jet[1] * 0.35,
-        pal.jet[2] * 0.35,
-        4
-      );
-    }
-    this.aiJetTimer -= dt;
-    if (this.ball.vx > 0 && this.ball.x > ARENA_W * 0.65 && Math.abs(this.ball.y - this.rightPadY) < 90 && this.aiJetTimer <= 0) {
-      this.aiJetTimer = 0.25 + Math.random() * 0.6;
-      this.plasma.addSplat(
-        (rightFace - 10) / ARENA_W,
-        this.rightPadY / ARENA_H,
-        -38,
-        0,
-        pal.rightGlow === "#ff66cc" ? 1.8 : pal.jet[0],
-        pal.jet[1] * 0.9,
-        pal.jet[2] * 1.1,
+        -Math.min(18, Math.abs(aiDy) * 0.55),
+        Math.max(-18, Math.min(18, aiDy * 0.65)),
+        pal.jet[0] * 0.55,
+        pal.jet[1] * 0.55,
+        pal.jet[2] * 0.55,
         5
       );
     }
+
+    // AI plasma decision logic
+    this.aiActionTimer -= dt;
+    const aiDistX = rightFace - this.ball.x;
+    const aiAligned = Math.abs(this.ball.y - this.rightPadY) < 120;
+
+    if (this.aiCaught) {
+      this.aiSucking = true;
+      this.aiPushing = false;
+      this.aiHoldTimer -= dt;
+      this.aiEnergy = Math.max(0, this.aiEnergy - dt * 28);
+      this.plasma.addSplat(
+        (rightFace - 24) / ARENA_W,
+        this.rightPadY / ARENA_H,
+        42,
+        0,
+        pal.suck[0] * 1.15,
+        pal.suck[1] * 1.15,
+        pal.suck[2] * 1.15,
+        5
+      );
+      if (this.aiHoldTimer <= 0 || this.aiEnergy <= 10) {
+        // AI unleashes plasma BLAST!
+        this.aiCaught = false;
+        this.aiSucking = false;
+        this.sfx.blast();
+        const blastSpeed = 620 + Math.min(150, this.level * 22);
+        const angle = (Math.random() - 0.5) * 0.65;
+        this.ball.x = rightFace - BALL_RADIUS - 4;
+        this.ball.vx = -Math.cos(angle) * blastSpeed;
+        this.ball.vy = Math.sin(angle) * blastSpeed;
+        this.plasma.addSplat(
+          (rightFace - 12) / ARENA_W,
+          this.rightPadY / ARENA_H,
+          -140,
+          angle * 80,
+          pal.jet[0] * 2.3,
+          pal.jet[1] * 2.3,
+          pal.jet[2] * 2.3,
+          10
+        );
+        this.plasma.addSplat(
+          (rightFace - 44) / ARENA_W,
+          this.rightPadY / ARENA_H,
+          -95,
+          angle * 55,
+          pal.ball[0] * 1.9,
+          pal.ball[1] * 1.9,
+          pal.ball[2] * 1.9,
+          8
+        );
+        this.aiEnergy = Math.max(0, this.aiEnergy - 16);
+        this.aiActionTimer = 0.8;
+      }
+    } else if (this.aiActionTimer <= 0 && !this.ballCaught) {
+      if (this.ball.vx > 0 && aiDistX > 10 && aiDistX < 380 && aiAligned && this.aiEnergy > 30) {
+        // Choose between PUSH jet (65%) and SUCK catch (35%)
+        if (Math.random() < 0.35 + Math.min(0.25, this.level * 0.03)) {
+          this.aiSucking = true;
+          this.aiPushing = false;
+          this.aiActionTimer = 0.55;
+        } else {
+          this.aiPushing = true;
+          this.aiSucking = false;
+          this.aiActionTimer = 0.45 + Math.random() * 0.25;
+        }
+      } else {
+        this.aiPushing = false;
+        this.aiSucking = false;
+        this.aiActionTimer = 0.12;
+      }
+    }
+
+    if (this.aiPushing && !this.aiCaught) {
+      this.aiEnergy = Math.max(0, this.aiEnergy - dt * 24);
+      if (this.aiEnergy <= 2) this.aiPushing = false;
+      this.plasma.addSplat(
+        (rightFace - 10) / ARENA_W,
+        this.rightPadY / ARENA_H,
+        -56,
+        aiDy * 0.35,
+        pal.jet[0] * 1.35,
+        pal.jet[1] * 1.35,
+        pal.jet[2] * 1.35,
+        6
+      );
+    } else if (this.aiSucking && !this.aiCaught) {
+      this.aiEnergy = Math.max(0, this.aiEnergy - dt * 20);
+      if (this.aiEnergy <= 2) this.aiSucking = false;
+      this.plasma.addSplat(
+        (rightFace - 28) / ARENA_W,
+        this.rightPadY / ARENA_H,
+        42,
+        0,
+        pal.suck[0] * 1.25,
+        pal.suck[1] * 1.25,
+        pal.suck[2] * 1.25,
+        5
+      );
+    } else if (!this.aiCaught) {
+      this.aiEnergy = Math.min(100, this.aiEnergy + dt * 26);
+    }
+    this.enemyBar = this.aiEnergy;
 
     // 3. Authentic Plasma Pong PUSH (LMB) & SUCK → CATCH → BLAST (RMB)
     const pushing = this.mouse.left && this.energy > 1 && !this.ballCaught;
@@ -461,10 +561,17 @@ class PlasmaPongApp {
     while (this.physicsAccum >= STEP) {
       this.physicsAccum -= STEP;
 
-      // If ball is magnetically caught on paddle face, jiggle it right there (classic Plasma Pong!)
+      // If ball is magnetically caught on either paddle face, jiggle it right there!
       if (this.ballCaught) {
         this.ball.x = leftFace + BALL_RADIUS + 6 + (Math.random() - 0.5) * 3.5;
         this.ball.y = this.leftPadY + (Math.random() - 0.5) * 3.5;
+        this.ball.vx = 0;
+        this.ball.vy = 0;
+        continue;
+      }
+      if (this.aiCaught) {
+        this.ball.x = rightFace - BALL_RADIUS - 6 + (Math.random() - 0.5) * 3.5;
+        this.ball.y = this.rightPadY + (Math.random() - 0.5) * 3.5;
         this.ball.vx = 0;
         this.ball.vy = 0;
         continue;
@@ -477,6 +584,43 @@ class PlasmaPongApp {
         const curveY = Math.max(-420, Math.min(420, fv.y * 46));
         this.ball.vx += curveX * STEP;
         this.ball.vy += curveY * STEP;
+      }
+
+      // Apply AI plasma PUSH / SUCK physics on the right side
+      if (this.aiSucking && !sucking) {
+        const tx = rightFace - BALL_RADIUS - 6;
+        const ty = this.rightPadY;
+        const dx = tx - this.ball.x;
+        const dy = ty - this.ball.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 30 && this.ball.x <= rightFace + 8) {
+          this.aiCaught = true;
+          this.aiHoldTimer = 0.25 + Math.random() * 0.35;
+          this.ball.x = tx;
+          this.ball.y = ty;
+          this.ball.vx = 0;
+          this.ball.vy = 0;
+          continue;
+        }
+        if (dist < ARENA_W * 0.55) {
+          const fall = 1 - dist / (ARENA_W * 0.55);
+          const targetVx = (dx / dist) * (260 + 210 * fall);
+          const targetVy = (dy / dist) * (260 + 210 * fall);
+          const blend = Math.min(1, STEP * (5.5 + 4.5 * fall));
+          this.ball.vx += (targetVx - this.ball.vx) * blend;
+          this.ball.vy += (targetVy - this.ball.vy) * blend;
+        }
+      } else if (this.aiPushing && !pushing) {
+        const dx = rightFace - this.ball.x;
+        const dy = this.ball.y - this.rightPadY;
+        const maxDist = ARENA_W * 0.65;
+        const coneHalfH = 115 + Math.max(0, dx) * 0.16;
+        if (dx > -10 && dx < maxDist && Math.abs(dy) < coneHalfH) {
+          const power = (1 - Math.max(0, dx) / maxDist) * (1 - Math.abs(dy) / coneHalfH);
+          const targetVx = -(520 + 220 * power);
+          const blend = Math.min(1, STEP * (4.6 * power + 1.5));
+          this.ball.vx += (targetVx - this.ball.vx) * blend;
+        }
       }
 
       // Magnetic RMB SUCK pull → catches the ball when close!
@@ -643,16 +787,16 @@ class PlasmaPongApp {
       }
     }
 
-    // Visual glowing ball wake (rich color, gentle velocity so it doesn't distort physics)
+    // Lush vivid glowing ball wake during gameplay
     this.plasma.addSplat(
       this.ball.x / ARENA_W,
       this.ball.y / ARENA_H,
-      this.ball.vx * 0.015,
-      this.ball.vy * 0.015,
-      pal.ball[0] * 0.95,
-      pal.ball[1] * 0.95,
-      pal.ball[2] * 0.95,
-      4
+      this.ball.vx * 0.025,
+      this.ball.vy * 0.025,
+      pal.ball[0] * 1.45,
+      pal.ball[1] * 1.45,
+      pal.ball[2] * 1.45,
+      6
     );
 
     this.plasma.step(dt);
@@ -924,6 +1068,36 @@ class PlasmaPongApp {
         this.ctx.restore();
       }
 
+      // Visual PUSH beam / SUCK vortex indicator on AI paddle too!
+      const rightFace = ARENA_W - PADDLE_MARGIN - PADDLE_W;
+      if (this.aiPushing && !this.aiCaught) {
+        const grad = this.ctx.createLinearGradient(rightFace, this.rightPadY, rightFace - 280, this.rightPadY);
+        grad.addColorStop(0, "rgba(255, 130, 220, 0.38)");
+        grad.addColorStop(1, "rgba(255, 130, 220, 0)");
+        this.ctx.save();
+        this.ctx.fillStyle = grad;
+        this.ctx.beginPath();
+        this.ctx.moveTo(rightFace, this.rightPadY - PADDLE_H * 0.45);
+        this.ctx.lineTo(rightFace - 280, this.rightPadY - PADDLE_H * 1.15);
+        this.ctx.lineTo(rightFace - 280, this.rightPadY + PADDLE_H * 1.15);
+        this.ctx.lineTo(rightFace, this.rightPadY + PADDLE_H * 0.45);
+        this.ctx.closePath();
+        this.ctx.fill();
+        this.ctx.restore();
+      } else if (this.aiSucking) {
+        const grad = this.ctx.createRadialGradient(rightFace - 10, this.rightPadY, 8, rightFace - 10, this.rightPadY, 175);
+        grad.addColorStop(0, "rgba(80, 195, 255, 0.42)");
+        grad.addColorStop(1, "rgba(80, 195, 255, 0)");
+        this.ctx.save();
+        this.ctx.fillStyle = grad;
+        this.ctx.beginPath();
+        this.ctx.arc(rightFace - 10, this.rightPadY, 175, Math.PI * 0.52, Math.PI * 1.48);
+        this.ctx.lineTo(rightFace - 10, this.rightPadY);
+        this.ctx.closePath();
+        this.ctx.fill();
+        this.ctx.restore();
+      }
+
       this._drawGlowPaddle(
         PADDLE_MARGIN,
         this.leftPadY - PADDLE_H / 2,
@@ -1036,6 +1210,15 @@ class PlasmaPongApp {
       this.ui.cornerFps.textContent = `FPS: ${this.fpsDisplay}`;
       this.fpsAccum = 0;
       this.fpsFrames = 0;
+    }
+
+    // Dynamic decay: moody dark nebula in menu, lush swirling plasma in gameplay!
+    if (this.mode === "single" || this.mode === "sandbox" || this.mode === "classic4p" || this.mode === "mp-playing") {
+      this.plasma.densityDecay = 0.994;
+      this.plasma.velocityDecay = 0.988;
+    } else {
+      this.plasma.densityDecay = 0.984;
+      this.plasma.velocityDecay = 0.978;
     }
 
     if (this.mode === "single") {
