@@ -458,15 +458,16 @@ class PlasmaPongApp {
     if (this.aiPushing && !this.aiCaught) {
       this.aiEnergy = Math.max(0, this.aiEnergy - dt * 24);
       if (this.aiEnergy <= 2) this.aiPushing = false;
+      const aiNozzle = Math.sin(this.ambientTime * 13 + 1.5) * 26;
       this.plasma.addSplat(
-        (rightFace - 10) / ARENA_W,
-        this.rightPadY / ARENA_H,
-        -56,
-        aiDy * 0.35,
-        pal.jet[0] * 1.35,
-        pal.jet[1] * 1.35,
-        pal.jet[2] * 1.35,
-        6
+        (rightFace - 8) / ARENA_W,
+        (this.rightPadY + aiNozzle) / ARENA_H,
+        -62,
+        aiDy * 0.35 + Math.cos(this.ambientTime * 10) * 10,
+        pal.jet[0] * 1.25,
+        pal.jet[1] * 1.25,
+        pal.jet[2] * 1.25,
+        4
       );
     } else if (this.aiSucking && !this.aiCaught) {
       this.aiEnergy = Math.max(0, this.aiEnergy - dt * 20);
@@ -528,15 +529,17 @@ class PlasmaPongApp {
     if (pushing) {
       this.sfx.jetShoot();
       this.energy = Math.max(0, this.energy - dt * 22);
+      // Focused oscillating jet ribbon -> billowing mushroom-cloud plumes!
+      const nozzleOff = Math.sin(this.ambientTime * 14) * 28;
       this.plasma.addSplat(
-        (leftFace + 10) / ARENA_W,
-        this.leftPadY / ARENA_H,
-        52,
-        padVelY * 0.02,
-        pal.jet[0] * 1.25,
-        pal.jet[1] * 1.25,
-        pal.jet[2] * 1.25,
-        5
+        (leftFace + 8) / ARENA_W,
+        (this.leftPadY + nozzleOff) / ARENA_H,
+        62,
+        padVelY * 0.025 + Math.cos(this.ambientTime * 11) * 10,
+        pal.jet[0] * 1.15,
+        pal.jet[1] * 1.15,
+        pal.jet[2] * 1.15,
+        4
       );
     } else if (sucking) {
       this.sfx.suckHum();
@@ -1156,12 +1159,20 @@ class PlasmaPongApp {
       this.fpsFrames = 0;
     }
 
-    // Dynamic fluid tuning: moody dark nebula in menu, fast swirling full-screen plasma in gameplay!
+    // Dynamic fluid tuning: moody dark sapphire/amber menu vs electric LUT plasma arena!
     this.ambientTime += dt;
-    if (this.mode === "single" || this.mode === "sandbox" || this.mode === "classic4p" || this.mode === "mp-playing") {
+    const inGame =
+      this.mode === "single" ||
+      this.mode === "sandbox" ||
+      this.mode === "classic4p" ||
+      this.mode === "mp-playing";
+    this.plasma.useRgbMode = !inGame;
+    this.plasma.plasmaRampIdx = this.paletteIdx;
+
+    if (inGame) {
       this.plasma.advectScale = 64.0;
-      this.plasma.densityDecay = 0.996;
-      this.plasma.velocityDecay = 0.992;
+      this.plasma.densityDecay = 0.993;
+      this.plasma.velocityDecay = 0.99;
     } else {
       this.plasma.advectScale = 16.0;
       this.plasma.densityDecay = 0.984;

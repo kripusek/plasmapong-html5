@@ -1,14 +1,72 @@
 // 2D Navier-Stokes fluid simulation ("Stable Fluids", Jos Stam GDC03)
-// + Vorticity Confinement (Ron Fedkiw) for crisp swirling Plasma Pong eddies
-// + 11 LUT colormaps, buoyancy, gravity, jello elasticity, and 3D lighting shading.
+// + Vorticity Confinement (Ron Fedkiw)
+// + True scalar+energy LUT Plasma Shader (matches Plasma Pong's signature electric ribbons & zero muddy gray!)
 
 import { COLORMAP_LUTS } from "./colormaps.js";
 
-const MAX_VEL = 28.0;
-const MAX_DENS = 3.8;
+const MAX_VEL = 30.0;
+const MAX_DENS = 4.2;
+
+// Signature Plasma Pong v1.3b multi-stop electric palettes (256-entry RGB LUTs)
+const PLASMA_RAMPS = [
+  // 0: Classic v1.3b Purple → Magenta → Hot Coral → White-Hot
+  [
+    [0, 0, 0],
+    [22, 4, 48],
+    [92, 10, 148],
+    [215, 22, 205],
+    [255, 78, 128],
+    [255, 215, 240],
+  ],
+  // 1: Electric Indigo → Cyan → Aqua → White
+  [
+    [0, 0, 0],
+    [6, 18, 62],
+    [16, 85, 210],
+    [25, 205, 255],
+    [140, 255, 235],
+    [255, 255, 255],
+  ],
+  // 2: Deep Ember → Crimson → Molten Orange → Solar Yellow
+  [
+    [0, 0, 0],
+    [42, 4, 16],
+    [160, 14, 30],
+    [255, 82, 0],
+    [255, 195, 28],
+    [255, 255, 190],
+  ],
+  // 3: Abyss → Emerald → Electric Lime → Bright Gold
+  [
+    [0, 0, 0],
+    [4, 30, 32],
+    [8, 128, 108],
+    [42, 225, 145],
+    [175, 255, 95],
+    [255, 255, 215],
+  ],
+];
+
+function buildRampLut(stops) {
+  const lut = new Uint8Array(256 * 3);
+  const segs = stops.length - 1;
+  for (let i = 0; i < 256; ++i) {
+    const t = (i / 255) * segs;
+    const s = Math.min(segs - 1, Math.floor(t));
+    const f = t - s;
+    const a = stops[s];
+    const b = stops[s + 1];
+    lut[i * 3] = Math.round(a[0] + (b[0] - a[0]) * f);
+    lut[i * 3 + 1] = Math.round(a[1] + (b[1] - a[1]) * f);
+    lut[i * 3 + 2] = Math.round(a[2] + (b[2] - a[2]) * f);
+  }
+  return lut;
+}
+
+const BUILT_PLASMA_LUTS = PLASMA_RAMPS.map(buildRampLut);
 
 export class PlasmaFluid {
-  constructor(width = 110, height = 72) {
+  constructor(width = 112, height = 72) {
     this.w = width;
     this.h = height;
     this.size = (width + 2) * (height + 2);
@@ -18,6 +76,7 @@ export class PlasmaFluid {
     this.uPrev = new Float32Array(this.size);
     this.vPrev = new Float32Array(this.size);
 
+    // Scalar density + dual-channel hue fields (so menu stays pure blue/amber while gameplay uses crisp LUT!)
     this.r = new Float32Array(this.size);
     this.g = new Float32Array(this.size);
     this.b = new Float32Array(this.size);
@@ -28,33 +87,33 @@ export class PlasmaFluid {
     this.curl = new Float32Array(this.size);
     this.pressure = new Float32Array(this.size);
     this.div = new Float32Array(this.size);
-    this._tmp = new Float32Array(this.size);
 
-    // High-energy swirling fluid defaults (fast jets, vivid long-lived vortices)
     this.presIter = 16;
     this.diffIter = 4;
     this.viscIter = 2;
-    this.visc = 0.00025;
-    this.diff = 0.00008;
-    this.vorticity = 0.9;
+    this.visc = 0.0002;
+    this.diff = 0.00006;
+    this.vorticity = 1.0;
     this.vorticityEnabled = true;
     this.viscosityEnabled = false;
     this.buoyancyEnabled = false;
     this.gravityEnabled = false;
     this.jelloEnabled = false;
-    this.densityDecay = 0.996;
-    this.velocityDecay = 0.992;
-    this.advectScale = 60.0;
+    this.densityDecay = 0.992;
+    this.velocityDecay = 0.99;
+    this.advectScale = 62.0;
 
     // Rendering options
     this.shaderMode = "plasma"; // "plasma" | "colormap" | "density" | "velocity" | "curl" | "pressure"
     this.colormap = "blackbody";
+    this.plasmaRampIdx = 0;
+    this.useRgbMode = false; // true ONLY for the deep sapphire/amber main menu
     this.lighting3d = false;
-    this.lineMode = "none"; // "none" | "velocity"
+    this.lineMode = "none";
 
-    // Tiny delicate glowing plasma flecks advected along fluid currents
+    // Crisp luminous starry dust advected along currents (like Screenshot 3!)
     this.particles = [];
-    for (let i = 0; i < 360; ++i) {
+    for (let i = 0; i < 650; ++i) {
       this.particles.push({
         x: Math.random(),
         y: Math.random(),
@@ -93,16 +152,15 @@ export class PlasmaFluid {
   }
 
   seedMenuBackdrop() {
-    // Moody, subtle deep-sapphire (left) & warm burnt-amber (right) wisps
-    this.addSplat(0.2, 0.55, 1.4, -0.6, 0.04, 0.14, 0.55, 16);
-    this.addSplat(0.8, 0.42, -1.4, 0.6, 0.48, 0.17, 0.03, 16);
+    this.addSplat(0.22, 0.54, 1.8, -0.8, 0.04, 0.14, 0.55, 16);
+    this.addSplat(0.78, 0.44, -1.8, 0.8, 0.48, 0.18, 0.03, 16);
   }
 
   addSplat(nx, ny, fx, fy, cr, cg, cb, radius = 3) {
     const cx = Math.max(1, Math.min(this.w, Math.round(nx * this.w)));
     const cy = Math.max(1, Math.min(this.h, Math.round(ny * this.h)));
     const r2 = radius * radius;
-    const invSigma = 1 / Math.max(0.9, r2 * 0.42);
+    const invSigma = 1 / Math.max(0.85, r2 * 0.4);
 
     for (let dy = -radius; dy <= radius; ++dy) {
       const y = cy + dy;
@@ -157,12 +215,8 @@ export class PlasmaFluid {
         let idx = 1 + stride * j;
         for (let i = 1; i <= this.w; ++i, ++idx) {
           const dens = (this.r[idx] + this.g[idx] + this.b[idx]) * 0.33;
-          if (this.buoyancyEnabled) {
-            this.v[idx] -= dens * 8.5 * clampedDt;
-          }
-          if (this.gravityEnabled) {
-            this.v[idx] += 9.5 * clampedDt;
-          }
+          if (this.buoyancyEnabled) this.v[idx] -= dens * 8.5 * clampedDt;
+          if (this.gravityEnabled) this.v[idx] += 9.5 * clampedDt;
           if (this.jelloEnabled) {
             this.u[idx] *= 0.92;
             this.v[idx] *= 0.92;
@@ -196,20 +250,20 @@ export class PlasmaFluid {
       this.b[i] *= dd;
     }
 
-    // Advect tiny delicate sparks
+    // Advect crisp tiny plasma sparks along fluid currents
     for (let i = 0; i < this.particles.length; ++i) {
       const p = this.particles[i];
       const vel = this.sampleVelocity(p.x, p.y);
-      p.vx = vel.x * 0.028;
-      p.vy = vel.y * 0.028;
-      p.x += p.vx * clampedDt * 8.5;
-      p.y += p.vy * clampedDt * 8.5;
-      p.life -= clampedDt * 0.22;
+      p.vx = vel.x * 0.024;
+      p.vy = vel.y * 0.024;
+      p.x += p.vx * clampedDt * 9.0;
+      p.y += p.vy * clampedDt * 9.0;
+      p.life -= clampedDt * 0.25;
 
       if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1 || p.life <= 0) {
         p.x = Math.random();
         p.y = Math.random();
-        p.life = 0.55 + Math.random() * 0.45;
+        p.life = 0.5 + Math.random() * 0.5;
         p.vx = 0;
         p.vy = 0;
       }
@@ -218,8 +272,7 @@ export class PlasmaFluid {
 
   _applyVorticityConfinement(dt) {
     const stride = this.w + 2;
-    // Scale up so curl confinement actively spins real mushroom clouds & eddies!
-    const eps = this.vorticity * 14.0;
+    const eps = this.vorticity * 15.0;
 
     for (let j = 1; j <= this.h; ++j) {
       let idx = 1 + stride * j;
@@ -296,7 +349,6 @@ export class PlasmaFluid {
   }
 
   _advect(bnd, d, d0, u, v, dt) {
-    // Fast advection so plasma jets shoot across the full arena and curl into eddies
     const dt0 = dt * this.advectScale;
     const maxX = this.w + 0.5;
     const maxY = this.h + 0.5;
@@ -390,6 +442,7 @@ export class PlasmaFluid {
   render(targetCtx, targetW, targetH, showParticles = true) {
     const stride = this.w + 2;
     const mode = this.shaderMode;
+    const activeLut = BUILT_PLASMA_LUTS[this.plasmaRampIdx % BUILT_PLASMA_LUTS.length];
     let out = 0;
 
     for (let j = 1; j <= this.h; ++j) {
@@ -400,42 +453,52 @@ export class PlasmaFluid {
         let bByte = 0;
 
         if (mode === "velocity") {
-          rByte = Math.min(255, Math.floor(Math.abs(this.u[idx]) * 42));
-          gByte = Math.min(255, Math.floor(Math.abs(this.v[idx]) * 42));
-          bByte = Math.min(255, Math.floor(Math.hypot(this.u[idx], this.v[idx]) * 26));
+          rByte = Math.min(255, Math.floor(Math.abs(this.u[idx]) * 36));
+          gByte = Math.min(255, Math.floor(Math.abs(this.v[idx]) * 36));
+          bByte = Math.min(255, Math.floor(Math.hypot(this.u[idx], this.v[idx]) * 22));
         } else if (mode === "curl") {
-          const c = this.curl[idx] * 90;
+          const c = this.curl[idx] * 95;
           rByte = c > 0 ? Math.min(255, Math.floor(c)) : 0;
           bByte = c < 0 ? Math.min(255, Math.floor(-c)) : 0;
-          gByte = Math.min(255, Math.floor(Math.abs(c) * 0.3));
+          gByte = Math.min(255, Math.floor(Math.abs(c) * 0.28));
         } else if (mode === "pressure") {
-          const p = this.pressure[idx] * 1400;
+          const p = this.pressure[idx] * 1200;
           rByte = p > 0 ? Math.min(255, Math.floor(p)) : 0;
           gByte = Math.min(255, Math.floor(Math.abs(p) * 0.65));
           bByte = p < 0 ? Math.min(255, Math.floor(-p)) : 0;
         } else if (mode === "density") {
           const d = (this.r[idx] + this.g[idx] + this.b[idx]) * 0.35;
-          const v = Math.min(255, Math.floor((1 - Math.exp(-d * 1.1)) * 255));
+          const v = Math.min(255, Math.floor((1 - Math.exp(-d * 1.15)) * 255));
           rByte = v;
           gByte = v;
           bByte = v;
         } else if (mode === "colormap") {
           const lut = COLORMAP_LUTS[this.colormap] || COLORMAP_LUTS.blackbody;
-          const dens = (this.r[idx] + this.g[idx] + this.b[idx]) * 0.38;
-          const lutIdx = Math.min(255, Math.max(0, Math.floor((1 - Math.exp(-dens * 1.0)) * 255))) * 3;
+          const speedE = Math.hypot(this.u[idx], this.v[idx]) * 0.08;
+          const dens = (this.r[idx] + this.g[idx] + this.b[idx]) * 0.34 + speedE;
+          const lutIdx = Math.min(255, Math.max(0, Math.floor((1 - Math.exp(-dens * 1.05)) * 255))) * 3;
           rByte = lut[lutIdx];
           gByte = lut[lutIdx + 1];
           bByte = lut[lutIdx + 2];
-        } else {
-          // Electric Plasma Pong tone curve: deep dark voids + rich saturated neon swirls
+        } else if (this.useRgbMode) {
+          // Moody dual-color sapphire & amber nebula strictly for the main menu
           const rr = this.r[idx];
           const gg = this.g[idx];
           const bb = this.b[idx];
-          const lum = rr * 0.25 + gg * 0.4 + bb * 0.35;
-          const core = lum > 2.2 ? (lum - 2.2) * 0.16 : 0;
-          rByte = Math.min(255, Math.floor(Math.pow(1 - Math.exp(-(rr + core) * 1.1), 1.12) * 255));
-          gByte = Math.min(255, Math.floor(Math.pow(1 - Math.exp(-(gg + core) * 1.1), 1.12) * 255));
-          bByte = Math.min(255, Math.floor(Math.pow(1 - Math.exp(-(bb + core) * 1.1), 1.12) * 255));
+          rByte = Math.min(255, Math.floor(Math.pow(1 - Math.exp(-rr * 0.92), 1.25) * 255));
+          gByte = Math.min(255, Math.floor(Math.pow(1 - Math.exp(-gg * 0.92), 1.25) * 255));
+          bByte = Math.min(255, Math.floor(Math.pow(1 - Math.exp(-bb * 0.92), 1.25) * 255));
+        } else {
+          // True Plasma Pong v1.3b scalar+speed+curl LUT shader! Zero muddy gray — razor-sharp glowing ribbons!
+          const dens = (this.r[idx] + this.g[idx] + this.b[idx]) * 0.28;
+          const spd = Math.hypot(this.u[idx], this.v[idx]) * 0.14;
+          const curlRim = Math.abs(this.curl[idx]) * 0.18;
+          const energy = dens + spd + curlRim;
+          const norm = 1 - Math.exp(-energy * 0.92);
+          const lutIdx = Math.min(255, Math.max(0, Math.floor(norm * 255))) * 3;
+          rByte = activeLut[lutIdx];
+          gByte = activeLut[lutIdx + 1];
+          bByte = activeLut[lutIdx + 2];
         }
 
         if (this.lighting3d) {
@@ -461,7 +524,7 @@ export class PlasmaFluid {
     targetCtx.drawImage(this.canvas, 0, 0, targetW, targetH);
 
     if (this.lineMode === "velocity") {
-      targetCtx.strokeStyle = "rgba(180, 225, 255, 0.55)";
+      targetCtx.strokeStyle = "rgba(180, 225, 255, 0.5)";
       targetCtx.lineWidth = 1;
       const step = 4;
       for (let j = 2; j < this.h; j += step) {
@@ -480,24 +543,23 @@ export class PlasmaFluid {
       }
     }
 
-    // Delicate glowing flecks — strictly capped length (max 10px), never giant white sticks!
+    // Crisp luminous starry dust glowing along fast vortices (like official v1.3b!)
     if (showParticles && (mode === "plasma" || mode === "colormap")) {
       targetCtx.globalCompositeOperation = "lighter";
       for (let i = 0; i < this.particles.length; ++i) {
         const p = this.particles[i];
-        const dxRaw = p.vx * targetW * 0.045;
-        const dyRaw = p.vy * targetH * 0.045;
-        const len = Math.hypot(dxRaw, dyRaw);
-        if (len < 0.8) continue;
-        const scale = len > 10 ? 10 / len : 1;
+        const spd = Math.hypot(p.vx, p.vy);
+        if (spd < 0.025) continue;
         const px = p.x * targetW;
         const py = p.y * targetH;
-        const alpha = Math.min(0.42, len * 0.07) * Math.min(1, p.life * 2);
-        targetCtx.strokeStyle = `rgba(255, 225, 255, ${alpha.toFixed(2)})`;
-        targetCtx.lineWidth = 1.25;
+        const alpha = Math.min(0.65, spd * 2.8) * Math.min(1, p.life * 2);
+        const dx = Math.max(-5, Math.min(5, p.vx * targetW * 0.03));
+        const dy = Math.max(-5, Math.min(5, p.vy * targetH * 0.03));
+        targetCtx.strokeStyle = `rgba(255, 232, 255, ${alpha.toFixed(2)})`;
+        targetCtx.lineWidth = 1.4;
         targetCtx.beginPath();
         targetCtx.moveTo(px, py);
-        targetCtx.lineTo(px - dxRaw * scale, py - dyRaw * scale);
+        targetCtx.lineTo(px - dx, py - dy);
         targetCtx.stroke();
       }
     }
