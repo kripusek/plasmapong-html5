@@ -1369,6 +1369,26 @@ class PlasmaPongApp {
           if (this.mpLobby && this.mpLobby.phase === "playing") this.mp.togglePause();
           else if (this.mpLobby && this.mpLobby.phase === "gameover" && this.mp.isHost) this.mp.startGame();
         }
+      } else if (e.key === "1") {
+        this.plasma.shaderMode = "plasma";
+      } else if (e.key === "2") {
+        this.plasma.shaderMode = "density";
+      } else if (e.key === "4") {
+        this.plasma.shaderMode = "velocity";
+      } else if (e.key === "5") {
+        this.plasma.shaderMode = "curl";
+      } else if (e.key === "6") {
+        this.plasma.shaderMode = "pressure";
+      } else if (e.key === "-" || e.key === "_") {
+        this.paletteIdx = (this.paletteIdx + PALETTES.length - 1) % PALETTES.length;
+        if (this.ui.optPalette) this.ui.optPalette.value = String(this.paletteIdx);
+      } else if (e.key === "+" || e.key === "=") {
+        this.paletteIdx = (this.paletteIdx + 1) % PALETTES.length;
+        if (this.ui.optPalette) this.ui.optPalette.value = String(this.paletteIdx);
+      } else if (e.code === "KeyV") {
+        this.plasma.vorticityEnabled = !this.plasma.vorticityEnabled;
+      } else if (e.code === "KeyC" && this.mode === "sandbox") {
+        this.plasma.clear();
       }
     });
   }
