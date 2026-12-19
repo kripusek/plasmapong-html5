@@ -2,6 +2,8 @@
 // Single-Player, Sandbox Mode, Classic 4-Paddle mode, and 4-Player Online Lobby.
 
 import { PlasmaFluid } from "./plasma.js";
+import { COLORMAP_NAMES } from "./colormaps.js";
+import { SoundFX } from "./audio.js";
 import {
   MultiplayerClient,
   SLOT_NAMES,
@@ -70,13 +72,16 @@ class PlasmaPongApp {
     this.canvas = ui.canvas;
     this.ctx = this.canvas.getContext("2d", { alpha: false });
 
-    this.plasma = new PlasmaFluid(112, 72, 6);
+    this.plasma = new PlasmaFluid(110, 72);
     this.plasma.seedMenuBackdrop();
+    this.sfx = new SoundFX();
 
     // Options
     this.showParticles = true;
     this.fluidForceEnabled = true;
     this.paletteIdx = 0;
+    this.optionsTab = "system";
+    this.optionsOpen = false;
 
     // Modes: "menu" | "options" | "help" | "single" | "sandbox" | "classic4p" | "mp-connect" | "lobby" | "mp-playing"
     this.mode = "menu";
@@ -192,15 +197,19 @@ class PlasmaPongApp {
   _setMode(mode) {
     this.mode = mode;
 
-    this.ui.menuPanel.classList.toggle("hidden", mode !== "menu");
-    this.ui.optionsPanel.classList.toggle("hidden", mode !== "options");
+    this.ui.menuPanel.classList.toggle("hidden", !(mode === "menu" || mode === "options"));
+    this.ui.optionsStack.classList.toggle("hidden", mode !== "options");
+    this.ui.optionsPanel.classList.toggle("hidden", !(mode === "options" && this.optionsOpen));
     this.ui.helpPanel.classList.toggle("hidden", mode !== "help");
     this.ui.mpConnectPanel.classList.toggle("hidden", mode !== "mp-connect");
     this.ui.lobbyPanel.classList.toggle("hidden", mode !== "lobby");
     this.ui.gameHud.classList.toggle(
       "hidden",
-      !(mode === "single" || mode === "sandbox" || mode === "classic4p")
+      !(mode === "single" || mode === "classic4p")
     );
+    this.ui.sandboxTop.classList.toggle("hidden", mode !== "sandbox");
+    this.ui.sandboxBottom.classList.toggle("hidden", mode !== "sandbox");
+    this.ui.cornerTitle.classList.toggle("hidden", mode === "sandbox");
     this.ui.mpHud.classList.toggle("hidden", mode !== "mp-playing");
     this.canvas.classList.toggle(
       "playing",
@@ -380,6 +389,7 @@ class PlasmaPongApp {
     // Release blast when player lets go of RMB OR energy depletes while holding the ball!
     const releaseBlast = this.ballCaught && (!this.mouse.right || this.energy <= 1);
     if (releaseBlast) {
+      this.sfx.blast();
       this.ballCaught = false;
       const blastSpeed = 680 + Math.min(140, this.level * 18);
       const aimAngle = Math.max(-0.55, Math.min(0.55, padVelY / 1600));
@@ -412,6 +422,7 @@ class PlasmaPongApp {
     }
 
     if (pushing) {
+      this.sfx.jetShoot();
       this.energy = Math.max(0, this.energy - dt * 22);
       this.plasma.addSplat(
         (leftFace + 10) / ARENA_W,
@@ -424,6 +435,7 @@ class PlasmaPongApp {
         5
       );
     } else if (sucking) {
+      this.sfx.suckHum();
       this.energy = Math.max(0, this.energy - dt * (this.ballCaught ? 30 : 18));
       this.plasma.addSplat(
         (leftFace + 28) / ARENA_W,
@@ -520,10 +532,12 @@ class PlasmaPongApp {
 
       // Top / bottom wall bounce
       if (this.ball.y < wallTop) {
+        this.sfx.wallHit();
         this.ball.y = wallTop;
         this.ball.vy = Math.abs(this.ball.vy);
         this.plasma.addSplat(this.ball.x / ARENA_W, 0.06, this.ball.vx * 0.025, 12, pal.ball[0] * 0.85, pal.ball[1] * 0.85, pal.ball[2] * 0.85, 3);
       } else if (this.ball.y > wallBottom) {
+        this.sfx.wallHit();
         this.ball.y = wallBottom;
         this.ball.vy = -Math.abs(this.ball.vy);
         this.plasma.addSplat(this.ball.x / ARENA_W, 0.96, this.ball.vx * 0.025, -12, pal.ball[0] * 0.85, pal.ball[1] * 0.85, pal.ball[2] * 0.85, 3);
@@ -545,6 +559,7 @@ class PlasmaPongApp {
         this.ball.x = leftFace + BALL_RADIUS;
         this.ball.vx = Math.cos(angle) * outSpeed;
         this.ball.vy = Math.sin(angle) * outSpeed;
+        this.sfx.paddleHit(outSpeed / 400);
         this.plasma.addSplat(
           this.ball.x / ARENA_W,
           this.ball.y / ARENA_H,
@@ -571,6 +586,7 @@ class PlasmaPongApp {
         this.ball.x = rightFace - BALL_RADIUS;
         this.ball.vx = -Math.cos(angle) * this.targetBallSpeed;
         this.ball.vy = Math.sin(angle) * this.targetBallSpeed;
+        this.sfx.paddleHit(this.targetBallSpeed / 400);
         this.plasma.addSplat(
           this.ball.x / ARENA_W,
           this.ball.y / ARENA_H,
@@ -585,6 +601,7 @@ class PlasmaPongApp {
 
       // Score / Miss with wall plasma explosion (just like fluid_table_tennis explode()!)
       if (this.ball.x < -BALL_RADIUS) {
+        this.sfx.ballPop();
         this.lives -= 1;
         this.aiScore += 1;
         this.plasma.addSplat(0.03, this.ball.y / ARENA_H, 120, 0, 2.5, 0.35, 0.45, 11);
@@ -597,6 +614,7 @@ class PlasmaPongApp {
         }
         break;
       } else if (this.ball.x > ARENA_W + BALL_RADIUS) {
+        this.sfx.ballPop();
         this.score += 1;
         this._saveHighScore(this.score);
         this.enemyBar = 0;
@@ -1255,15 +1273,111 @@ class PlasmaPongApp {
     }
   }
 
+  _syncSandboxButtons() {
+    this.ui.sbLight?.classList.toggle("active", this.plasma.lighting3d);
+    this.ui.sbVisc?.classList.toggle("active", this.plasma.viscosityEnabled);
+    this.ui.sbBuoy?.classList.toggle("active", this.plasma.buoyancyEnabled);
+    this.ui.sbGrav?.classList.toggle("active", this.plasma.gravityEnabled);
+    this.ui.sbVort?.classList.toggle("active", this.plasma.vorticityEnabled);
+    this.ui.sbJello?.classList.toggle("active", this.plasma.jelloEnabled);
+  }
+
   _bindEvents() {
+    // Populate colormap LUT dropdowns (all 11 colormaps)
+    const populateColormaps = (selectEl) => {
+      if (!selectEl) return;
+      selectEl.innerHTML = "";
+      for (const name of COLORMAP_NAMES) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = `${name.toUpperCase()} COLORMAP`;
+        selectEl.appendChild(opt);
+      }
+      selectEl.value = this.plasma.colormap;
+    };
+    populateColormaps(this.ui.sbColormap);
+    populateColormaps(this.ui.optColormap);
+
+    // Helper for Options tabs
+    const showOptTab = (tab) => {
+      this.optionsTab = tab;
+      this.optionsOpen = true;
+      const titles = {
+        system: "SYSTEM OPTIONS",
+        performance: "PERFORMANCE OPTIONS",
+        fluid: "FLUID SETTINGS",
+        game: "GAME SETTINGS",
+      };
+      this.ui.optionsPanelTitle.textContent = titles[tab] || "OPTIONS";
+      this.ui.optTabSystem.classList.toggle("hidden", tab !== "system");
+      this.ui.optTabPerformance.classList.toggle("hidden", tab !== "performance");
+      this.ui.optTabFluid.classList.toggle("hidden", tab !== "fluid");
+      this.ui.optTabGame.classList.toggle("hidden", tab !== "game");
+      this.ui.optionsStack.querySelectorAll("[data-opt-tab]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.optTab === tab);
+      });
+      this.ui.optionsPanel.classList.remove("hidden");
+    };
+
     // Main menu parallelogram buttons
-    this.ui.btnOptions.addEventListener("click", () => this._setMode("options"));
-    this.ui.btnSolo.addEventListener("click", () => this.startSinglePlayer());
-    this.ui.btnOpenMp.addEventListener("click", () => this._setMode("mp-connect"));
-    this.ui.btnSandbox.addEventListener("click", () => this.startSandbox());
+    this.ui.btnOptions.addEventListener("click", () => {
+      this.sfx.buttonPress();
+      if (this.mode === "options") {
+        this.optionsOpen = false;
+        this._setMode("menu");
+      } else {
+        this.optionsOpen = false;
+        this._setMode("options");
+      }
+    });
+    this.ui.btnSolo.addEventListener("click", () => { this.sfx.buttonPress(); this.startSinglePlayer(); });
+    this.ui.btnOpenMp.addEventListener("click", () => { this.sfx.buttonPress(); this._setMode("mp-connect"); });
+    this.ui.btnSandbox.addEventListener("click", () => { this.sfx.buttonPress(); this.startSandbox(); });
+
+    // Options vertical stack buttons
+    this.ui.optionsStack.querySelectorAll("[data-opt-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.sfx.buttonPress();
+        showOptTab(btn.dataset.optTab);
+      });
+    });
+    this.ui.btnOptDefaults.addEventListener("click", () => {
+      this.sfx.buttonPress();
+      this.sfx.setVolume(85);
+      this.ui.optSfxVol.value = "85";
+      this.ui.optSfxVal.textContent = "85";
+      this.plasma.presIter = 16;
+      this.ui.optPresIter.value = "16";
+      this.ui.optPresVal.textContent = "16";
+      this.plasma.vorticity = 0.8;
+      this.plasma.vorticityEnabled = true;
+      this.ui.optVort.value = "8";
+      this.ui.optVortVal.textContent = "0.8";
+      this.plasma.viscosityEnabled = false;
+      this.plasma.buoyancyEnabled = false;
+      this.plasma.gravityEnabled = false;
+      this.plasma.jelloEnabled = false;
+      this.plasma.lighting3d = false;
+      this.plasma.shaderMode = "plasma";
+      this.plasma.colormap = "blackbody";
+      this.fluidForceEnabled = true;
+      this.showParticles = true;
+      this.ui.optVisc.checked = false;
+      this.ui.optBuoy.checked = false;
+      this.ui.optGrav.checked = false;
+      this.ui.optLight.checked = false;
+      this.ui.optParticles.checked = true;
+      this.ui.optFluidForce.checked = true;
+      this.ui.optShader.value = "plasma";
+      this.ui.optColormap.value = "blackbody";
+      this.ui.sbShader.value = "plasma";
+      this.ui.sbColormap.value = "blackbody";
+      this._syncSandboxButtons();
+    });
 
     // Sub-rail links
     this.ui.btnHighScores.addEventListener("click", () => {
+      this.sfx.buttonPress();
       this.ui.overlay.classList.remove("hidden");
       this.ui.overlayText.textContent = `HIGH SCORE: ${this.highScore}`;
       this.ui.overlayHint.textContent = "SINGLE-PLAYER BEST RALLY";
@@ -1271,21 +1385,129 @@ class PlasmaPongApp {
       this.ui.btnOverlayRematch.classList.add("hidden");
       this.ui.btnOverlayLobby.classList.add("hidden");
     });
-    this.ui.btnHelp.addEventListener("click", () => this._setMode("help"));
-    this.ui.btnQuit.addEventListener("click", () => this.startClassic4P());
+    this.ui.btnHelp.addEventListener("click", () => { this.sfx.buttonPress(); this._setMode("help"); });
+    this.ui.btnQuit.addEventListener("click", () => { this.sfx.buttonPress(); this.startClassic4P(); });
 
-    // Options & Help
+    // Options controls
+    this.ui.optSfxVol.addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      this.sfx.setVolume(v);
+      this.ui.optSfxVal.textContent = String(v);
+    });
+    this.ui.optLight.addEventListener("change", (e) => {
+      this.plasma.lighting3d = e.target.checked;
+      this._syncSandboxButtons();
+    });
+    this.ui.btnFullscreen.addEventListener("click", () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    });
+    this.ui.optPresIter.addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      this.plasma.presIter = v;
+      this.ui.optPresVal.textContent = String(v);
+    });
     this.ui.optParticles.addEventListener("change", (e) => {
       this.showParticles = e.target.checked;
+    });
+    this.ui.optVort.addEventListener("input", (e) => {
+      const v = Number(e.target.value) / 10;
+      this.plasma.vorticity = v;
+      this.plasma.vorticityEnabled = v > 0;
+      this.ui.optVortVal.textContent = v.toFixed(1);
+      this._syncSandboxButtons();
     });
     this.ui.optFluidForce.addEventListener("change", (e) => {
       this.fluidForceEnabled = e.target.checked;
     });
+    this.ui.optVisc.addEventListener("change", (e) => {
+      this.plasma.viscosityEnabled = e.target.checked;
+      this._syncSandboxButtons();
+    });
+    this.ui.optBuoy.addEventListener("change", (e) => {
+      this.plasma.buoyancyEnabled = e.target.checked;
+      this._syncSandboxButtons();
+    });
+    this.ui.optGrav.addEventListener("change", (e) => {
+      this.plasma.gravityEnabled = e.target.checked;
+      this._syncSandboxButtons();
+    });
     this.ui.optPalette.addEventListener("change", (e) => {
       this.paletteIdx = Number(e.target.value) || 0;
     });
-    this.ui.btnOptionsBack.addEventListener("click", () => this._setMode("menu"));
-    this.ui.btnHelpBack.addEventListener("click", () => this._setMode("menu"));
+    this.ui.optColormap.addEventListener("change", (e) => {
+      this.plasma.colormap = e.target.value;
+      this.ui.sbColormap.value = e.target.value;
+    });
+    this.ui.optShader.addEventListener("change", (e) => {
+      this.plasma.shaderMode = e.target.value;
+      this.ui.sbShader.value = e.target.value;
+    });
+    this.ui.btnOptionsBack.addEventListener("click", () => {
+      this.sfx.buttonPress();
+      this.optionsOpen = false;
+      this.ui.optionsPanel.classList.add("hidden");
+    });
+    this.ui.btnHelpBack.addEventListener("click", () => { this.sfx.buttonPress(); this._setMode("menu"); });
+
+    // Sandbox Top & Bottom Toolbars
+    this.ui.sbShader.addEventListener("change", (e) => {
+      this.plasma.shaderMode = e.target.value;
+      this.ui.optShader.value = e.target.value;
+    });
+    this.ui.sbLines.addEventListener("change", (e) => {
+      this.plasma.lineMode = e.target.value;
+    });
+    this.ui.sbColormap.addEventListener("change", (e) => {
+      this.plasma.colormap = e.target.value;
+      this.ui.optColormap.value = e.target.value;
+      this.plasma.shaderMode = "colormap";
+      this.ui.sbShader.value = "colormap";
+      this.ui.optShader.value = "colormap";
+    });
+    this.ui.sbLight.addEventListener("click", () => {
+      this.plasma.lighting3d = !this.plasma.lighting3d;
+      this.ui.optLight.checked = this.plasma.lighting3d;
+      this._syncSandboxButtons();
+    });
+    this.ui.sbVisc.addEventListener("click", () => {
+      this.plasma.viscosityEnabled = !this.plasma.viscosityEnabled;
+      this.ui.optVisc.checked = this.plasma.viscosityEnabled;
+      this._syncSandboxButtons();
+    });
+    this.ui.sbBuoy.addEventListener("click", () => {
+      this.plasma.buoyancyEnabled = !this.plasma.buoyancyEnabled;
+      this.ui.optBuoy.checked = this.plasma.buoyancyEnabled;
+      this._syncSandboxButtons();
+    });
+    this.ui.sbGrav.addEventListener("click", () => {
+      this.plasma.gravityEnabled = !this.plasma.gravityEnabled;
+      this.ui.optGrav.checked = this.plasma.gravityEnabled;
+      this._syncSandboxButtons();
+    });
+    this.ui.sbVort.addEventListener("click", () => {
+      this.plasma.vorticityEnabled = !this.plasma.vorticityEnabled;
+      this._syncSandboxButtons();
+    });
+    this.ui.sbJello.addEventListener("click", () => {
+      this.plasma.jelloEnabled = !this.plasma.jelloEnabled;
+      this._syncSandboxButtons();
+    });
+    this.ui.sbRandDye.addEventListener("click", () => {
+      this.paletteIdx = (this.paletteIdx + 1) % PALETTES.length;
+      const randMap = COLORMAP_NAMES[Math.floor(Math.random() * COLORMAP_NAMES.length)];
+      this.plasma.colormap = randMap;
+      this.ui.sbColormap.value = randMap;
+      this.ui.optColormap.value = randMap;
+    });
+    this.ui.sbClear.addEventListener("click", () => this.plasma.clear());
+    this.ui.sbHelp.addEventListener("click", () => this._setMode("help"));
+    this.ui.sbExit.addEventListener("click", () => this._setMode("menu"));
+
+    // Hover sound on menu buttons
+    document.querySelectorAll(".para-btn, .stack-btn").forEach((el) => {
+      el.addEventListener("mouseenter", () => this.sfx.buttonSelect());
+    });
 
     // Multiplayer connect
     this.ui.btnBackMenu.addEventListener("click", () => this._setMode("menu"));
@@ -1387,8 +1609,25 @@ class PlasmaPongApp {
         if (this.ui.optPalette) this.ui.optPalette.value = String(this.paletteIdx);
       } else if (e.code === "KeyV") {
         this.plasma.vorticityEnabled = !this.plasma.vorticityEnabled;
+        this._syncSandboxButtons();
+      } else if (e.code === "KeyL") {
+        this.plasma.lighting3d = !this.plasma.lighting3d;
+        if (this.ui.optLight) this.ui.optLight.checked = this.plasma.lighting3d;
+        this._syncSandboxButtons();
       } else if (e.code === "KeyC" && this.mode === "sandbox") {
         this.plasma.clear();
+      } else if (e.code === "KeyB" && this.mode === "sandbox") {
+        this.plasma.buoyancyEnabled = !this.plasma.buoyancyEnabled;
+        this._syncSandboxButtons();
+      } else if (e.code === "KeyG" && this.mode === "sandbox") {
+        this.plasma.gravityEnabled = !this.plasma.gravityEnabled;
+        this._syncSandboxButtons();
+      } else if (e.code === "KeyZ" && this.mode === "sandbox") {
+        this.plasma.viscosityEnabled = !this.plasma.viscosityEnabled;
+        this._syncSandboxButtons();
+      } else if (e.code === "KeyJ" && this.mode === "sandbox") {
+        this.plasma.jelloEnabled = !this.plasma.jelloEnabled;
+        this._syncSandboxButtons();
       }
     });
   }
@@ -1396,17 +1635,35 @@ class PlasmaPongApp {
 
 const ui = {
   canvas: document.getElementById("screen"),
+  cornerTitle: document.getElementById("corner-title"),
   cornerFps: document.getElementById("corner-fps"),
   gameHud: document.getElementById("game-hud"),
   hudLeftBar: document.getElementById("hud-left-bar"),
   hudRightBar: document.getElementById("hud-right-bar"),
   hudLives: document.getElementById("hud-lives"),
   hudLevel: document.getElementById("hud-level"),
+  sandboxTop: document.getElementById("sandbox-top"),
+  sandboxBottom: document.getElementById("sandbox-bottom"),
+  sbShader: document.getElementById("sb-shader"),
+  sbLines: document.getElementById("sb-lines"),
+  sbColormap: document.getElementById("sb-colormap"),
+  sbLight: document.getElementById("sb-light"),
+  sbVisc: document.getElementById("sb-visc"),
+  sbBuoy: document.getElementById("sb-buoy"),
+  sbGrav: document.getElementById("sb-grav"),
+  sbVort: document.getElementById("sb-vort"),
+  sbJello: document.getElementById("sb-jello"),
+  sbRandDye: document.getElementById("sb-rand-dye"),
+  sbClear: document.getElementById("sb-clear"),
+  sbHelp: document.getElementById("sb-help"),
+  sbExit: document.getElementById("sb-exit"),
   mpHud: document.getElementById("mp-hud"),
   hudRoom: document.getElementById("hud-room"),
   hudSlot: document.getElementById("hud-slot"),
   hudBounces: document.getElementById("hud-bounces"),
   menuPanel: document.getElementById("menu-panel"),
+  optionsStack: document.getElementById("options-stack"),
+  btnOptDefaults: document.getElementById("btn-opt-defaults"),
   btnOptions: document.getElementById("btn-options"),
   btnSolo: document.getElementById("btn-solo"),
   btnOpenMp: document.getElementById("btn-open-mp"),
@@ -1415,9 +1672,27 @@ const ui = {
   btnHelp: document.getElementById("btn-help"),
   btnQuit: document.getElementById("btn-quit"),
   optionsPanel: document.getElementById("options-panel"),
+  optionsPanelTitle: document.getElementById("options-panel-title"),
+  optTabSystem: document.getElementById("opt-tab-system"),
+  optTabPerformance: document.getElementById("opt-tab-performance"),
+  optTabFluid: document.getElementById("opt-tab-fluid"),
+  optTabGame: document.getElementById("opt-tab-game"),
+  optSfxVol: document.getElementById("opt-sfx-vol"),
+  optSfxVal: document.getElementById("opt-sfx-val"),
+  optLight: document.getElementById("opt-light"),
+  btnFullscreen: document.getElementById("btn-fullscreen"),
+  optPresIter: document.getElementById("opt-pres-iter"),
+  optPresVal: document.getElementById("opt-pres-val"),
   optParticles: document.getElementById("opt-particles"),
+  optVort: document.getElementById("opt-vort"),
+  optVortVal: document.getElementById("opt-vort-val"),
   optFluidForce: document.getElementById("opt-fluid-force"),
+  optVisc: document.getElementById("opt-visc"),
+  optBuoy: document.getElementById("opt-buoy"),
+  optGrav: document.getElementById("opt-grav"),
   optPalette: document.getElementById("opt-palette"),
+  optColormap: document.getElementById("opt-colormap"),
+  optShader: document.getElementById("opt-shader"),
   btnOptionsBack: document.getElementById("btn-options-back"),
   helpPanel: document.getElementById("help-panel"),
   btnHelpBack: document.getElementById("btn-help-back"),

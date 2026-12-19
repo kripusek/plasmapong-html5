@@ -1,7 +1,8 @@
 // 2D Navier-Stokes fluid simulation ("Stable Fluids", Jos Stam GDC03)
 // + Vorticity Confinement (Ron Fedkiw) for crisp swirling Plasma Pong eddies
-// Parameters modeled on documented config.ini values:
-//   grid_res ~110, pres_iter=16, diff_iter=4, visc_iter=2, visc=0.001, diff=0.0001, vorticity=0.8
+// + 11 LUT colormaps, buoyancy, gravity, jello elasticity, and 3D lighting shading.
+
+import { COLORMAP_LUTS } from "./colormaps.js";
 
 export class PlasmaFluid {
   constructor(width = 110, height = 72) {
@@ -33,11 +34,18 @@ export class PlasmaFluid {
     this.diff = 0.0001;
     this.vorticity = 0.8;
     this.vorticityEnabled = true;
+    this.viscosityEnabled = false;
+    this.buoyancyEnabled = false;
+    this.gravityEnabled = false;
+    this.jelloEnabled = false;
     this.densityDecay = 0.995;
     this.velocityDecay = 0.996;
 
-    // Shader mode: "plasma" | "density" | "velocity" | "curl" | "pressure"
-    this.shaderMode = "plasma";
+    // Rendering options
+    this.shaderMode = "plasma"; // "plasma" | "colormap" | "density" | "velocity" | "curl" | "pressure"
+    this.colormap = "blackbody";
+    this.lighting3d = false;
+    this.lineMode = "none"; // "none" | "velocity"
 
     // Advected glowing plasma flecks/sparks
     this.particles = [];
@@ -136,6 +144,26 @@ export class PlasmaFluid {
   step(dt) {
     const clampedDt = Math.min(0.03, Math.max(0.005, dt));
 
+    if (this.buoyancyEnabled || this.gravityEnabled || this.jelloEnabled) {
+      const stride = this.w + 2;
+      for (let j = 1; j <= this.h; ++j) {
+        let idx = 1 + stride * j;
+        for (let i = 1; i <= this.w; ++i, ++idx) {
+          const dens = (this.r[idx] + this.g[idx] + this.b[idx]) * 0.33;
+          if (this.buoyancyEnabled) {
+            this.v[idx] -= dens * 8.5 * clampedDt;
+          }
+          if (this.gravityEnabled) {
+            this.v[idx] += 9.5 * clampedDt;
+          }
+          if (this.jelloEnabled) {
+            this.u[idx] *= 0.92;
+            this.v[idx] *= 0.92;
+          }
+        }
+      }
+    }
+
     if (this.vorticityEnabled && this.vorticity > 0) {
       this._applyVorticityConfinement(clampedDt);
     }
@@ -213,12 +241,13 @@ export class PlasmaFluid {
   }
 
   _velStep(dt) {
+    const viscVal = this.viscosityEnabled ? this.visc * 8.0 : this.visc;
     let tmp;
     tmp = this.uPrev; this.uPrev = this.u; this.u = tmp;
-    this._diffuse(1, this.u, this.uPrev, this.visc, dt, this.viscIter);
+    this._diffuse(1, this.u, this.uPrev, viscVal, dt, this.viscIter);
 
     tmp = this.vPrev; this.vPrev = this.v; this.v = tmp;
-    this._diffuse(2, this.v, this.vPrev, this.visc, dt, this.viscIter);
+    this._diffuse(2, this.v, this.vPrev, viscVal, dt, this.viscIter);
 
     this._project(this.u, this.v, this.pressure, this.vPrev);
 
@@ -379,8 +408,15 @@ export class PlasmaFluid {
           rByte = v;
           gByte = v;
           bByte = v;
+        } else if (mode === "colormap") {
+          const lut = COLORMAP_LUTS[this.colormap] || COLORMAP_LUTS.blackbody;
+          const dens = (this.r[idx] + this.g[idx] + this.b[idx]) * 0.45;
+          const lutIdx = Math.min(255, Math.max(0, Math.floor((1 - Math.exp(-dens * 1.1)) * 255))) * 3;
+          rByte = lut[lutIdx];
+          gByte = lut[lutIdx + 1];
+          bByte = lut[lutIdx + 2];
         } else {
-          // Default "plasma" shader: vivid HDR-like tone mapping
+          // Default "plasma" shader: vivid HDR-like tone mapping blended with subtle LUT richness
           const rr = this.r[idx];
           const gg = this.g[idx];
           const bb = this.b[idx];
@@ -389,6 +425,17 @@ export class PlasmaFluid {
           rByte = Math.min(255, Math.floor((1 - Math.exp(-(rr + boost) * 1.15)) * 255));
           gByte = Math.min(255, Math.floor((1 - Math.exp(-(gg + boost) * 1.15)) * 255));
           bByte = Math.min(255, Math.floor((1 - Math.exp(-(bb + boost) * 1.15)) * 255));
+        }
+
+        if (this.lighting3d) {
+          const dR = this.r[idx + 1] + this.g[idx + 1] + this.b[idx + 1];
+          const dL = this.r[idx - 1] + this.g[idx - 1] + this.b[idx - 1];
+          const dD = this.r[idx + stride] + this.g[idx + stride] + this.b[idx + stride];
+          const dU = this.r[idx - stride] + this.g[idx - stride] + this.b[idx - stride];
+          const shade = Math.max(0.45, Math.min(1.65, 1.0 + ((dL - dR) + (dU - dD)) * 0.28));
+          rByte = Math.min(255, Math.floor(rByte * shade));
+          gByte = Math.min(255, Math.floor(gByte * shade));
+          bByte = Math.min(255, Math.floor(bByte * shade));
         }
 
         this.data32[out] = ((0xff << 24) | (bByte << 16) | (gByte << 8) | rByte) >>> 0;
@@ -402,7 +449,27 @@ export class PlasmaFluid {
     targetCtx.imageSmoothingQuality = "high";
     targetCtx.drawImage(this.canvas, 0, 0, targetW, targetH);
 
-    if (showParticles && mode === "plasma") {
+    if (this.lineMode === "velocity") {
+      targetCtx.strokeStyle = "rgba(180, 225, 255, 0.55)";
+      targetCtx.lineWidth = 1;
+      const step = 4;
+      for (let j = 2; j < this.h; j += step) {
+        for (let i = 2; i < this.w; i += step) {
+          const idx = this._idx(i, j);
+          const vx = this.u[idx];
+          const vy = this.v[idx];
+          if (Math.hypot(vx, vy) < 0.25) continue;
+          const px = (i / this.w) * targetW;
+          const py = (j / this.h) * targetH;
+          targetCtx.beginPath();
+          targetCtx.moveTo(px, py);
+          targetCtx.lineTo(px + vx * 3.2, py + vy * 3.2);
+          targetCtx.stroke();
+        }
+      }
+    }
+
+    if (showParticles && (mode === "plasma" || mode === "colormap")) {
       targetCtx.globalCompositeOperation = "lighter";
       for (let i = 0; i < this.particles.length; ++i) {
         const p = this.particles[i];

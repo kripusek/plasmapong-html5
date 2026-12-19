@@ -540,6 +540,118 @@ body {
   z-index: 9;
 }
 
+/* Options Vertical Stack (matching official v1.3b screenshot) */
+.options-stack {
+  position: absolute;
+  left: 26px;
+  bottom: 92px;
+  width: min(210px, calc(25vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 12px 10px;
+  background: rgba(8, 11, 20, 0.9);
+  border: 1px solid var(--border-strong);
+  border-bottom: none;
+  z-index: 9;
+}
+
+.stack-btn {
+  height: 36px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-align: left;
+  padding: 0 12px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.stack-btn:hover,
+.stack-btn.active {
+  background: rgba(34, 62, 118, 0.9);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+/* Sliders inside Options */
+.slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.slider-wrap input[type="range"] {
+  accent-color: var(--accent);
+  width: 130px;
+  cursor: pointer;
+}
+
+.mono-val {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--accent);
+  min-width: 28px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sandbox Top & Bottom Toolbars */
+.sb-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  background: rgba(6, 9, 18, 0.88);
+  z-index: 7;
+}
+
+.sb-top {
+  top: 0;
+  border-bottom: 1px solid var(--border);
+  padding-right: 92px; /* room for FPS counter */
+}
+
+.sb-bottom {
+  bottom: 0;
+  border-top: 1px solid var(--border);
+  justify-content: center;
+}
+
+.sb-ctrl {
+  height: 26px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  padding: 0 10px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.sb-ctrl:hover {
+  border-color: var(--accent);
+  background: rgba(28, 52, 98, 0.88);
+}
+
+.sb-toggle.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #030712;
+}
+
 .overlay .btn-row {
   justify-content: center;
 }

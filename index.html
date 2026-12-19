@@ -29,11 +29,51 @@
       </div>
     </div>
 
-    <!-- Multiplayer minimal room badge -->
+    <!-- Sandbox Top Toolbar (matching official v1.3b screenshot) -->
+    <div id="sandbox-top" class="sb-bar sb-top hidden">
+      <select id="sb-shader" class="sb-ctrl" aria-label="Shader">
+        <option value="plasma">PLASMA SHADER</option>
+        <option value="colormap">COLORMAP SHADER</option>
+        <option value="density">DENSITY SHADER</option>
+        <option value="velocity">VELOCITY SHADER</option>
+        <option value="curl">CURL SHADER</option>
+        <option value="pressure">PRESSURE SHADER</option>
+      </select>
+      <select id="sb-lines" class="sb-ctrl" aria-label="Lines">
+        <option value="none">NO LINES</option>
+        <option value="velocity">VELOCITY LINES</option>
+      </select>
+      <select id="sb-colormap" class="sb-ctrl" aria-label="Colormap"></select>
+      <button id="sb-light" class="sb-ctrl sb-toggle" type="button">3D LIGHTING</button>
+    </div>
+
+    <!-- Sandbox Bottom Toolbar (matching official v1.3b screenshot) -->
+    <div id="sandbox-bottom" class="sb-bar sb-bottom hidden">
+      <button id="sb-visc" class="sb-ctrl sb-toggle" type="button">VISCOSITY</button>
+      <button id="sb-buoy" class="sb-ctrl sb-toggle" type="button">BUOYANCY</button>
+      <button id="sb-grav" class="sb-ctrl sb-toggle" type="button">GRAVITY</button>
+      <button id="sb-vort" class="sb-ctrl sb-toggle active" type="button">VORTICITY</button>
+      <button id="sb-jello" class="sb-ctrl sb-toggle" type="button">JELLO</button>
+      <button id="sb-rand-dye" class="sb-ctrl" type="button">RANDOM DYE</button>
+      <button id="sb-clear" class="sb-ctrl" type="button">CLEAR</button>
+      <button id="sb-help" class="sb-ctrl" type="button">?</button>
+      <button id="sb-exit" class="sb-ctrl" type="button">MENU</button>
+    </div>
+
+    <!-- Multiplayer room badge -->
     <div id="mp-hud" class="mp-hud hidden">
       <span id="hud-room"></span>
       <span id="hud-slot"></span>
       <span id="hud-bounces">BOUNCES: 0</span>
+    </div>
+
+    <!-- Options Vertical Stack (matching official v1.3b screenshot 2) -->
+    <div id="options-stack" class="options-stack hidden">
+      <button class="stack-btn" data-opt-tab="system" type="button">SYSTEM</button>
+      <button class="stack-btn" data-opt-tab="performance" type="button">PERFORMANCE</button>
+      <button class="stack-btn" data-opt-tab="fluid" type="button">FLUID SETTINGS</button>
+      <button class="stack-btn" data-opt-tab="game" type="button">GAME SETTINGS</button>
+      <button class="stack-btn" id="btn-opt-defaults" type="button">DEFAULTS</button>
     </div>
 
     <!-- Official v1.3b Bottom Parallelogram Main Menu -->
@@ -53,7 +93,7 @@
         </button>
       </div>
       <div class="menu-subrail">
-        <span class="credit">HTML5 + Fluid Engine (inspired by Steve Taylor)</span>
+        <span class="credit">HTML5 + Fluid Engine</span>
         <div class="sub-links">
           <button id="btn-highscores" class="sub-btn" type="button">HIGH SCORES</button>
           <button id="btn-help" class="sub-btn" type="button">HELP</button>
@@ -62,18 +102,69 @@
       </div>
     </div>
 
-    <!-- Options Panel -->
+    <!-- Options Panel (tabs: SYSTEM / PERFORMANCE / FLUID / GAME) -->
     <div id="options-panel" class="panel hidden">
-      <h2 class="panel-title">OPTIONS</h2>
-      <div class="options-list">
+      <h2 id="options-panel-title" class="panel-title">SYSTEM OPTIONS</h2>
+
+      <div id="opt-tab-system" class="options-list">
+        <label class="opt-row">
+          <span>SOUNDFX VOLUME</span>
+          <div class="slider-wrap">
+            <input id="opt-sfx-vol" type="range" min="0" max="100" value="85" />
+            <span id="opt-sfx-val" class="mono-val">85</span>
+          </div>
+        </label>
+        <label class="opt-row">
+          <span>3D LIGHTING</span>
+          <input id="opt-light" type="checkbox" />
+        </label>
+        <label class="opt-row">
+          <span>FULLSCREEN</span>
+          <button id="btn-fullscreen" class="btn btn-sm" type="button">TOGGLE</button>
+        </label>
+      </div>
+
+      <div id="opt-tab-performance" class="options-list hidden">
+        <label class="opt-row">
+          <span>PRESSURE ITERATIONS</span>
+          <div class="slider-wrap">
+            <input id="opt-pres-iter" type="range" min="4" max="24" value="16" />
+            <span id="opt-pres-val" class="mono-val">16</span>
+          </div>
+        </label>
         <label class="opt-row">
           <span>PLASMA PARTICLES</span>
           <input id="opt-particles" type="checkbox" checked />
+        </label>
+      </div>
+
+      <div id="opt-tab-fluid" class="options-list hidden">
+        <label class="opt-row">
+          <span>VORTICITY (TURBULANCE)</span>
+          <div class="slider-wrap">
+            <input id="opt-vort" type="range" min="0" max="20" value="8" />
+            <span id="opt-vort-val" class="mono-val">0.8</span>
+          </div>
         </label>
         <label class="opt-row">
           <span>FLUID FORCE ON BALL</span>
           <input id="opt-fluid-force" type="checkbox" checked />
         </label>
+        <label class="opt-row">
+          <span>VISCOSITY</span>
+          <input id="opt-visc" type="checkbox" />
+        </label>
+        <label class="opt-row">
+          <span>BUOYANCY</span>
+          <input id="opt-buoy" type="checkbox" />
+        </label>
+        <label class="opt-row">
+          <span>GRAVITY</span>
+          <input id="opt-grav" type="checkbox" />
+        </label>
+      </div>
+
+      <div id="opt-tab-game" class="options-list hidden">
         <label class="opt-row">
           <span>COLOR PALETTE</span>
           <select id="opt-palette">
@@ -83,9 +174,25 @@
             <option value="3">Emerald / Cobalt</option>
           </select>
         </label>
+        <label class="opt-row">
+          <span>COLORMAP LUT</span>
+          <select id="opt-colormap"></select>
+        </label>
+        <label class="opt-row">
+          <span>SHADER</span>
+          <select id="opt-shader">
+            <option value="plasma">Plasma</option>
+            <option value="colormap">Colormap LUT</option>
+            <option value="density">Density</option>
+            <option value="velocity">Velocity</option>
+            <option value="curl">Curl (Vorticity)</option>
+            <option value="pressure">Pressure</option>
+          </select>
+        </label>
       </div>
+
       <div class="btn-row">
-        <button id="btn-options-back" class="btn btn-primary" type="button">DONE</button>
+        <button id="btn-options-back" class="btn btn-primary" type="button">APPLY</button>
       </div>
     </div>
 
@@ -93,12 +200,12 @@
     <div id="help-panel" class="panel hidden">
       <h2 class="panel-title">HOW TO PLAY</h2>
       <div class="help-text">
-        <p><strong>MOUSE</strong> — Move your paddle up and down (or all 4 in Classic 4P).</p>
+        <p><strong>MOUSE</strong> — Move your paddle up and down (4 paddles in Classic 4P).</p>
         <p><strong>LEFT CLICK (HOLD)</strong> — Shoot a glowing <strong>PLASMA JET</strong> to push the ball.</p>
-        <p><strong>RIGHT CLICK (HOLD)</strong> — <strong>SUCK</strong> plasma and pull the ball back toward your paddle.</p>
-        <p><strong>SPACE</strong> — Pause / resume (or restart after Game Over).</p>
-        <p><strong>ESC</strong> — Return to the main menu.</p>
-        <p><strong>SANDBOX MODE</strong> — Click and drag anywhere to swirl plasma freely with the ball.</p>
+        <p><strong>RIGHT CLICK (HOLD)</strong> — <strong>SUCK</strong> and catch the ball; release to <strong>BLAST</strong> it.</p>
+        <p><strong>1 / 2 / 4 / 5 / 6</strong> — Switch shader (Plasma, Density, Velocity, Curl, Pressure).</p>
+        <p><strong>- / +</strong> — Cycle palettes &bull; <strong>V</strong> — Vorticity &bull; <strong>L</strong> — 3D Lighting.</p>
+        <p><strong>SPACE</strong> — Pause / resume &bull; <strong>ESC</strong> — Menu.</p>
       </div>
       <div class="btn-row">
         <button id="btn-help-back" class="btn btn-primary" type="button">CLOSE</button>
