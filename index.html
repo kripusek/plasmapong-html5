@@ -3,35 +3,108 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PlasmaPong v0.5</title>
+  <title>PLASMA PONG v1.3b</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <main class="screen-wrap">
-    <canvas id="screen" width="640" height="480" aria-label="PlasmaPong"></canvas>
+    <canvas id="screen" width="960" height="600" aria-label="Plasma Pong"></canvas>
 
-    <!-- In-game HUD (only shown in multiplayer) -->
+    <!-- Corner chrome -->
+    <div id="corner-title" class="corner-label corner-tl">PLASMA PONG v1.3b</div>
+    <div id="corner-fps" class="corner-label corner-tr">FPS: 60</div>
+
+    <!-- Official v1.3b Top Gameplay HUD -->
+    <div id="game-hud" class="game-hud hidden">
+      <div class="hud-seg hud-bar-wrap">
+        <div id="hud-left-bar" class="hud-bar-fill"></div>
+      </div>
+      <div class="hud-seg hud-text" id="hud-lives">Lives: 10</div>
+      <div class="hud-seg hud-text" id="hud-level">Level: 1</div>
+      <div class="hud-seg hud-bar-wrap">
+        <div id="hud-right-bar" class="hud-bar-fill hud-bar-enemy"></div>
+      </div>
+    </div>
+
+    <!-- Multiplayer minimal room badge -->
     <div id="mp-hud" class="mp-hud hidden">
       <span id="hud-room"></span>
       <span id="hud-slot"></span>
       <span id="hud-bounces">BOUNCES: 0</span>
     </div>
 
-    <!-- Main Menu -->
-    <div id="menu-panel" class="panel">
-      <h1 class="title">PLASMAPONG <span class="ver">v0.5</span></h1>
-      <p class="subtitle">1:1 HTML5 PORT &bull; 4-PADDLE MULTIPLAYER</p>
-      <div class="btn-row">
-        <button id="btn-solo" class="btn btn-primary" type="button">PLAY SOLO</button>
-        <button id="btn-open-mp" class="btn" type="button">MULTIPLAYER</button>
-        <button id="btn-toggle-plasma" class="btn" type="button">PLASMA: ON</button>
+    <!-- Official v1.3b Bottom Parallelogram Main Menu -->
+    <div id="menu-panel" class="menu-dock">
+      <div class="menu-rail">
+        <button id="btn-options" class="para-btn" type="button">
+          <span>OPTIONS</span>
+        </button>
+        <button id="btn-solo" class="para-btn" type="button">
+          <span>SINGLE-PLAYER</span>
+        </button>
+        <button id="btn-open-mp" class="para-btn" type="button">
+          <span>MULTI-PLAYER</span>
+        </button>
+        <button id="btn-sandbox" class="para-btn" type="button">
+          <span>SANDBOX MODE</span>
+        </button>
       </div>
-      <p class="hint">MOUSE: MOVE &bull; LMB: PUSH PLASMA &bull; RMB: SUCK &bull; SPACE: PAUSE &bull; ESC: MENU</p>
+      <div class="menu-subrail">
+        <span class="credit">HTML5 + Fluid Engine (inspired by Steve Taylor)</span>
+        <div class="sub-links">
+          <button id="btn-highscores" class="sub-btn" type="button">HIGH SCORES</button>
+          <button id="btn-help" class="sub-btn" type="button">HELP</button>
+          <button id="btn-quit" class="sub-btn" type="button">CLASSIC 4P</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Options Panel -->
+    <div id="options-panel" class="panel hidden">
+      <h2 class="panel-title">OPTIONS</h2>
+      <div class="options-list">
+        <label class="opt-row">
+          <span>PLASMA PARTICLES</span>
+          <input id="opt-particles" type="checkbox" checked />
+        </label>
+        <label class="opt-row">
+          <span>FLUID FORCE ON BALL</span>
+          <input id="opt-fluid-force" type="checkbox" checked />
+        </label>
+        <label class="opt-row">
+          <span>COLOR PALETTE</span>
+          <select id="opt-palette">
+            <option value="0">Neon Magenta (v1.3b)</option>
+            <option value="1">Electric Cyan / Violet</option>
+            <option value="2">Solar Amber / Indigo</option>
+            <option value="3">Emerald / Cobalt</option>
+          </select>
+        </label>
+      </div>
+      <div class="btn-row">
+        <button id="btn-options-back" class="btn btn-primary" type="button">DONE</button>
+      </div>
+    </div>
+
+    <!-- Help Panel -->
+    <div id="help-panel" class="panel hidden">
+      <h2 class="panel-title">HOW TO PLAY</h2>
+      <div class="help-text">
+        <p><strong>MOUSE</strong> — Move your paddle up and down (or all 4 in Classic 4P).</p>
+        <p><strong>LEFT CLICK (HOLD)</strong> — Shoot a glowing <strong>PLASMA JET</strong> to push the ball.</p>
+        <p><strong>RIGHT CLICK (HOLD)</strong> — <strong>SUCK</strong> plasma and pull the ball back toward your paddle.</p>
+        <p><strong>SPACE</strong> — Pause / resume (or restart after Game Over).</p>
+        <p><strong>ESC</strong> — Return to the main menu.</p>
+        <p><strong>SANDBOX MODE</strong> — Click and drag anywhere to swirl plasma freely with the ball.</p>
+      </div>
+      <div class="btn-row">
+        <button id="btn-help-back" class="btn btn-primary" type="button">CLOSE</button>
+      </div>
     </div>
 
     <!-- Multiplayer Connect Panel -->
     <div id="mp-connect-panel" class="panel hidden">
-      <h2 class="panel-title">MULTIPLAYER LOBBY</h2>
+      <h2 class="panel-title">MULTI-PLAYER LOBBY</h2>
       <div class="form-grid">
         <label class="field">
           <span>NICKNAME</span>
@@ -81,7 +154,7 @@
       <div id="overlay-hint" class="overlay-hint"></div>
       <div id="overlay-actions" class="btn-row hidden">
         <button id="btn-overlay-rematch" class="btn btn-primary" type="button">PLAY AGAIN</button>
-        <button id="btn-overlay-lobby" class="btn" type="button">LOBBY</button>
+        <button id="btn-overlay-lobby" class="btn hidden" type="button">LOBBY</button>
         <button id="btn-overlay-menu" class="btn btn-ghost" type="button">MENU</button>
       </div>
     </div>
