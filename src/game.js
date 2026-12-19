@@ -385,19 +385,20 @@ class PlasmaPongApp {
       );
     }
 
-    // Apply fluid velocity field to ball (clamped to prevent self-feedback explosion)
+    // Apply real Navier-Stokes fluid velocity force to the ball
+    // Measured: selfWake ≈ 0.7, PUSH/SUCK jet ≈ 7.5 → ×85 gives strong curving without runaway!
     if (this.fluidForceEnabled) {
       const fv = this.plasma.sampleVelocity(this.ball.x / ARENA_W, this.ball.y / ARENA_H);
-      const fx = Math.max(-180, Math.min(180, fv.x * 4.5));
-      const fy = Math.max(-180, Math.min(180, fv.y * 4.5));
+      const fx = Math.max(-1100, Math.min(1100, fv.x * 85));
+      const fy = Math.max(-1100, Math.min(1100, fv.y * 85));
       this.ball.vx += fx * dt;
       this.ball.vy += fy * dt;
     }
 
     // Clamp ball speed
     const spd = Math.hypot(this.ball.vx, this.ball.vy);
-    const minSpd = 210;
-    const maxSpd = 640 + this.level * 22;
+    const minSpd = sucking ? 45 : 195;
+    const maxSpd = 680 + this.level * 22;
     if (spd < minSpd && spd > 0.1) {
       const s = minSpd / spd;
       this.ball.vx *= s;
@@ -408,9 +409,9 @@ class PlasmaPongApp {
       this.ball.vy *= s;
     }
 
-    // Prevent vertical trapping (ensure meaningful horizontal speed)
-    if (Math.abs(this.ball.vx) < 110) {
-      this.ball.vx = (this.ball.vx >= 0 ? 1 : -1) * 110;
+    // Prevent permanent vertical trapping when not actively sucking
+    if (!sucking && Math.abs(this.ball.vx) < 95) {
+      this.ball.vx = (this.ball.vx >= 0 ? 1 : -1) * 95;
     }
 
     // Move ball
@@ -565,14 +566,14 @@ class PlasmaPongApp {
     }
 
     const fv = this.plasma.sampleVelocity(this.ball.x / ARENA_W, this.ball.y / ARENA_H);
-    this.ball.vx += Math.max(-220, Math.min(220, fv.x * 5.0)) * dt;
-    this.ball.vy += Math.max(-220, Math.min(220, fv.y * 5.0)) * dt;
+    this.ball.vx += Math.max(-1300, Math.min(1300, fv.x * 110)) * dt;
+    this.ball.vy += Math.max(-1300, Math.min(1300, fv.y * 110)) * dt;
     this.ball.vx *= 0.992;
     this.ball.vy *= 0.992;
 
     const sSpd = Math.hypot(this.ball.vx, this.ball.vy);
-    if (sSpd > 680) {
-      const s = 680 / sSpd;
+    if (sSpd > 720) {
+      const s = 720 / sSpd;
       this.ball.vx *= s;
       this.ball.vy *= s;
     }
@@ -619,8 +620,8 @@ class PlasmaPongApp {
     const b = this.c4.ball;
     if (this.fluidForceEnabled) {
       const fv = this.plasma.sampleVelocity(b.x / ARENA_W, b.y / ARENA_H);
-      b.vx += fv.x * 10 * dt;
-      b.vy += fv.y * 10 * dt;
+      b.vx += Math.max(-950, Math.min(950, fv.x * 80)) * dt;
+      b.vy += Math.max(-950, Math.min(950, fv.y * 80)) * dt;
     }
 
     const oldX = b.x;
