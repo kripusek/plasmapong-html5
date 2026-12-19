@@ -115,6 +115,9 @@ class PlasmaPongApp {
     this.ball = { x: ARENA_W / 2, y: ARENA_H / 2, vx: 340, vy: 185 };
     this.physicsAccum = 0;
     this.targetBallSpeed = 360;
+    this.ballCaught = false;
+    this.wasSucking = false;
+    this.aiJetTimer = 0;
 
     // Classic 4P state
     this.c4 = {
@@ -281,6 +284,8 @@ class PlasmaPongApp {
   _serveBall(dirX = 1) {
     const speed = 350 + (this.level - 1) * 26;
     this.targetBallSpeed = speed;
+    this.ballCaught = false;
+    this.wasSucking = false;
     const angle = (Math.random() - 0.5) * 0.72;
     this.ball.x = ARENA_W / 2;
     this.ball.y = ARENA_H / 2;
@@ -333,7 +338,7 @@ class PlasmaPongApp {
       );
     }
 
-    // 2. Smooth AI paddle scaling with level
+    // 2. Smooth AI paddle scaling with level + occasional AI plasma jet
     this.rightPadPrevY = this.rightPadY;
     const aiSpeed = 230 + this.level * 38;
     const aimY = this.ball.vx > 0 ? this.ball.y : ARENA_H / 2;
@@ -353,101 +358,159 @@ class PlasmaPongApp {
         4
       );
     }
-
-    // 3. Responsive PUSH (LMB) & SUCK (RMB) directly from player's paddle
-    const pushing = this.mouse.left && this.energy > 1;
-    const sucking = this.mouse.right && this.energy > 1;
-
-    if (pushing) {
-      this.energy = Math.max(0, this.energy - dt * 24);
+    this.aiJetTimer -= dt;
+    if (this.ball.vx > 0 && this.ball.x > ARENA_W * 0.65 && Math.abs(this.ball.y - this.rightPadY) < 90 && this.aiJetTimer <= 0) {
+      this.aiJetTimer = 0.25 + Math.random() * 0.6;
       this.plasma.addSplat(
-        (leftFace + 10) / ARENA_W,
-        this.leftPadY / ARENA_H,
-        36,
-        padVelY * 0.015,
-        pal.jet[0] * 1.1,
-        pal.jet[1] * 1.1,
+        (rightFace - 10) / ARENA_W,
+        this.rightPadY / ARENA_H,
+        -38,
+        0,
+        pal.rightGlow === "#ff66cc" ? 1.8 : pal.jet[0],
+        pal.jet[1] * 0.9,
         pal.jet[2] * 1.1,
         5
       );
-    } else if (sucking) {
-      this.energy = Math.max(0, this.energy - dt * 20);
-      this.plasma.addSplat(
-        (leftFace + 22) / ARENA_W,
-        this.leftPadY / ARENA_H,
-        -30,
-        0,
-        pal.suck[0] * 0.95,
-        pal.suck[1] * 0.95,
-        pal.suck[2] * 0.95,
-        5
-      );
-    } else {
-      this.energy = Math.min(100, this.energy + dt * 28);
     }
 
-    // 4. Fixed-timestep ball physics (120 Hz) for crisp, identical feel on every monitor
+    // 3. Authentic Plasma Pong PUSH (LMB) & SUCK → CATCH → BLAST (RMB)
+    const pushing = this.mouse.left && this.energy > 1 && !this.ballCaught;
+    const sucking = this.mouse.right && this.energy > 1;
+
+    // Release blast when player lets go of RMB OR energy depletes while holding the ball!
+    const releaseBlast = this.ballCaught && (!this.mouse.right || this.energy <= 1);
+    if (releaseBlast) {
+      this.ballCaught = false;
+      const blastSpeed = 680 + Math.min(140, this.level * 18);
+      const aimAngle = Math.max(-0.55, Math.min(0.55, padVelY / 1600));
+      this.ball.x = leftFace + BALL_RADIUS + 4;
+      this.ball.vx = Math.cos(aimAngle) * blastSpeed;
+      this.ball.vy = Math.sin(aimAngle) * blastSpeed;
+      this.targetBallSpeed = Math.max(this.targetBallSpeed, 420);
+      // Massive shockwave explosion straight across the fluid arena!
+      this.plasma.addSplat(
+        (leftFace + 12) / ARENA_W,
+        this.leftPadY / ARENA_H,
+        140,
+        aimAngle * 80,
+        pal.ball[0] * 2.2,
+        pal.ball[1] * 2.2,
+        pal.ball[2] * 2.2,
+        9
+      );
+      this.plasma.addSplat(
+        (leftFace + 40) / ARENA_W,
+        this.leftPadY / ARENA_H,
+        95,
+        aimAngle * 60,
+        pal.jet[0] * 1.8,
+        pal.jet[1] * 1.8,
+        pal.jet[2] * 1.8,
+        7
+      );
+      this.energy = Math.max(0, this.energy - 14);
+    }
+
+    if (pushing) {
+      this.energy = Math.max(0, this.energy - dt * 22);
+      this.plasma.addSplat(
+        (leftFace + 10) / ARENA_W,
+        this.leftPadY / ARENA_H,
+        52,
+        padVelY * 0.02,
+        pal.jet[0] * 1.25,
+        pal.jet[1] * 1.25,
+        pal.jet[2] * 1.25,
+        5
+      );
+    } else if (sucking) {
+      this.energy = Math.max(0, this.energy - dt * (this.ballCaught ? 30 : 18));
+      this.plasma.addSplat(
+        (leftFace + 28) / ARENA_W,
+        this.leftPadY / ARENA_H,
+        -42,
+        0,
+        pal.suck[0] * 1.15,
+        pal.suck[1] * 1.15,
+        pal.suck[2] * 1.15,
+        5
+      );
+    } else if (!releaseBlast) {
+      this.energy = Math.min(100, this.energy + dt * 30);
+    }
+
+    this.wasSucking = sucking;
+
+    // 4. Fixed-timestep ball physics (120 Hz)
     const STEP = 1 / 120;
     this.physicsAccum = Math.min(0.05, this.physicsAccum + dt);
 
     while (this.physicsAccum >= STEP) {
       this.physicsAccum -= STEP;
 
-      // Subtle, responsive fluid curve (never stalls or explodes!)
+      // If ball is magnetically caught on paddle face, jiggle it right there (classic Plasma Pong!)
+      if (this.ballCaught) {
+        this.ball.x = leftFace + BALL_RADIUS + 6 + (Math.random() - 0.5) * 3.5;
+        this.ball.y = this.leftPadY + (Math.random() - 0.5) * 3.5;
+        this.ball.vx = 0;
+        this.ball.vy = 0;
+        continue;
+      }
+
+      // Live Navier-Stokes fluid velocity curve (visible, snappy, non-runaway)
       if (this.fluidForceEnabled) {
         const fv = this.plasma.sampleVelocity(this.ball.x / ARENA_W, this.ball.y / ARENA_H);
-        const curveX = Math.max(-240, Math.min(240, fv.x * 22));
-        const curveY = Math.max(-240, Math.min(240, fv.y * 22));
+        const curveX = Math.max(-420, Math.min(420, fv.x * 46));
+        const curveY = Math.max(-420, Math.min(420, fv.y * 46));
         this.ball.vx += curveX * STEP;
         this.ball.vy += curveY * STEP;
       }
 
-      // Instant LMB PUSH force in a crisp forward beam
+      // Strong instant LMB PUSH stream
       if (pushing) {
         const dx = this.ball.x - leftFace;
         const dy = Math.abs(this.ball.y - this.leftPadY);
-        if (dx > -6 && dx < ARENA_W * 0.65 && dy < 110) {
-          const xFall = 1 - Math.max(0, dx) / (ARENA_W * 0.65);
-          const yFall = 1 - dy / 110;
-          this.ball.vx += 1350 * xFall * yFall * STEP;
+        if (dx > -6 && dx < ARENA_W * 0.7 && dy < 120) {
+          const xFall = 1 - Math.max(0, dx) / (ARENA_W * 0.7);
+          const yFall = 1 - dy / 120;
+          this.ball.vx += 1550 * xFall * yFall * STEP;
         }
       }
 
-      // Instant RMB SUCK magnetic pull that cleanly slows & guides the ball to your paddle face
+      // Magnetic RMB SUCK pull → catches the ball when close!
       if (sucking) {
-        const tx = leftFace + BALL_RADIUS + 8;
+        const tx = leftFace + BALL_RADIUS + 6;
         const ty = this.leftPadY;
         const dx = tx - this.ball.x;
         const dy = ty - this.ball.y;
         const dist = Math.hypot(dx, dy);
-        if (dist < ARENA_W * 0.72) {
-          const fall = 1 - dist / (ARENA_W * 0.72);
-          if (dist > 6) {
-            const targetVx = (dx / dist) * (240 + 180 * fall);
-            const targetVy = (dy / dist) * (240 + 180 * fall);
-            const blend = Math.min(1, STEP * (5.5 + 4.5 * fall));
-            this.ball.vx += (targetVx - this.ball.vx) * blend;
-            this.ball.vy += (targetVy - this.ball.vy) * blend;
-          } else {
-            // Gently hold right at the paddle face while RMB is held
-            this.ball.vx *= 0.85;
-            this.ball.vy *= 0.85;
-            this.ball.y += (ty - this.ball.y) * 0.35;
-          }
+        if (dist < 28 && this.ball.x >= leftFace - 8) {
+          this.ballCaught = true;
+          this.ball.x = tx;
+          this.ball.y = ty;
+          this.ball.vx = 0;
+          this.ball.vy = 0;
+          continue;
+        }
+        if (dist < ARENA_W * 0.78) {
+          const fall = 1 - dist / (ARENA_W * 0.78);
+          const targetVx = (dx / dist) * (280 + 240 * fall);
+          const targetVy = (dy / dist) * (280 + 240 * fall);
+          const blend = Math.min(1, STEP * (6.5 + 5.5 * fall));
+          this.ball.vx += (targetVx - this.ball.vx) * blend;
+          this.ball.vy += (targetVy - this.ball.vy) * blend;
         }
       } else {
-        // Gently relax ball speed back toward the crisp rally target speed (arcade feel!)
+        // Smooth relaxation toward rally target speed so ball never stalls or drags
         const spd = Math.hypot(this.ball.vx, this.ball.vy);
         if (spd > 1) {
-          const relaxed = spd + (this.targetBallSpeed - spd) * Math.min(1, STEP * 1.4);
+          const relaxed = spd + (this.targetBallSpeed - spd) * Math.min(1, STEP * 1.15);
           const s = relaxed / spd;
           this.ball.vx *= s;
           this.ball.vy *= s;
         }
-        // Keep angle crisp (avoid boring nearly-vertical loops)
-        if (Math.abs(this.ball.vx) < 160) {
-          const signX = this.ball.vx >= 0 ? 1 : -1;
-          this.ball.vx = signX * 160;
+        if (Math.abs(this.ball.vx) < 165) {
+          this.ball.vx = (this.ball.vx >= 0 ? 1 : -1) * 165;
         }
       }
 
@@ -459,11 +522,11 @@ class PlasmaPongApp {
       if (this.ball.y < wallTop) {
         this.ball.y = wallTop;
         this.ball.vy = Math.abs(this.ball.vy);
-        this.plasma.addSplat(this.ball.x / ARENA_W, 0.06, this.ball.vx * 0.025, 10, pal.ball[0] * 0.8, pal.ball[1] * 0.8, pal.ball[2] * 0.8, 3);
+        this.plasma.addSplat(this.ball.x / ARENA_W, 0.06, this.ball.vx * 0.025, 12, pal.ball[0] * 0.85, pal.ball[1] * 0.85, pal.ball[2] * 0.85, 3);
       } else if (this.ball.y > wallBottom) {
         this.ball.y = wallBottom;
         this.ball.vy = -Math.abs(this.ball.vy);
-        this.plasma.addSplat(this.ball.x / ARENA_W, 0.96, this.ball.vx * 0.025, -10, pal.ball[0] * 0.8, pal.ball[1] * 0.8, pal.ball[2] * 0.8, 3);
+        this.plasma.addSplat(this.ball.x / ARENA_W, 0.96, this.ball.vx * 0.025, -12, pal.ball[0] * 0.85, pal.ball[1] * 0.85, pal.ball[2] * 0.85, 3);
       }
 
       // Swept Left paddle collision (never tunnels!)
@@ -474,23 +537,23 @@ class PlasmaPongApp {
         Math.abs(this.ball.y - this.leftPadY) <= PADDLE_H / 2 + BALL_RADIUS + 2
       ) {
         const rel = Math.max(-1, Math.min(1, (this.ball.y - this.leftPadY) / (PADDLE_H / 2)));
-        const maxAngle = 0.88; // ~50° max angle
+        const maxAngle = 0.88;
         const spinOffset = Math.max(-0.22, Math.min(0.22, padVelY / 2600));
         const angle = Math.max(-0.98, Math.min(0.98, rel * maxAngle + spinOffset));
         this.targetBallSpeed = Math.min(680, this.targetBallSpeed + 12);
-        const outSpeed = pushing ? Math.min(720, this.targetBallSpeed + 140) : this.targetBallSpeed;
+        const outSpeed = pushing ? Math.min(760, this.targetBallSpeed + 180) : this.targetBallSpeed;
         this.ball.x = leftFace + BALL_RADIUS;
         this.ball.vx = Math.cos(angle) * outSpeed;
         this.ball.vy = Math.sin(angle) * outSpeed;
         this.plasma.addSplat(
           this.ball.x / ARENA_W,
           this.ball.y / ARENA_H,
-          24,
-          rel * 12,
-          pal.ball[0] * 1.6,
-          pal.ball[1] * 1.6,
-          pal.ball[2] * 1.6,
-          6
+          36,
+          rel * 16,
+          pal.ball[0] * 1.8,
+          pal.ball[1] * 1.8,
+          pal.ball[2] * 1.8,
+          7
         );
         this.enemyBar = Math.min(100, this.enemyBar + 10);
       }
@@ -511,20 +574,20 @@ class PlasmaPongApp {
         this.plasma.addSplat(
           this.ball.x / ARENA_W,
           this.ball.y / ARENA_H,
-          -24,
-          rel * 12,
-          pal.jet[0] * 1.5,
-          pal.jet[1] * 1.5,
-          pal.jet[2] * 1.5,
-          6
+          -36,
+          rel * 16,
+          pal.jet[0] * 1.6,
+          pal.jet[1] * 1.6,
+          pal.jet[2] * 1.6,
+          7
         );
       }
 
-      // Score / Miss
+      // Score / Miss with wall plasma explosion (just like fluid_table_tennis explode()!)
       if (this.ball.x < -BALL_RADIUS) {
         this.lives -= 1;
         this.aiScore += 1;
-        this.plasma.addSplat(0.05, this.ball.y / ARENA_H, 22, 0, 2.5, 0.3, 0.4, 9);
+        this.plasma.addSplat(0.03, this.ball.y / ARENA_H, 120, 0, 2.5, 0.35, 0.45, 11);
         if (this.lives <= 0) {
           this.gameOver = true;
           this._saveHighScore(this.score);
@@ -541,7 +604,7 @@ class PlasmaPongApp {
           this.level += 1;
           this.paletteIdx = (this.paletteIdx + 1) % PALETTES.length;
         }
-        this.plasma.addSplat(0.95, this.ball.y / ARENA_H, -24, 0, pal.ball[0] * 2.0, pal.ball[1] * 2.0, pal.ball[2] * 2.0, 9);
+        this.plasma.addSplat(0.97, this.ball.y / ARENA_H, -120, 0, pal.ball[0] * 2.4, pal.ball[1] * 2.4, pal.ball[2] * 2.4, 11);
         this._serveBall(-1);
         break;
       }
