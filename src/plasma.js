@@ -4,6 +4,9 @@
 
 import { COLORMAP_LUTS } from "./colormaps.js";
 
+const MAX_VEL = 14.0;
+const MAX_DENS = 3.2;
+
 export class PlasmaFluid {
   constructor(width = 110, height = 72) {
     this.w = width;
@@ -27,20 +30,20 @@ export class PlasmaFluid {
     this.div = new Float32Array(this.size);
     this._tmp = new Float32Array(this.size);
 
-    // Tuned parameters
+    // Balanced parameters so waves swirl clearly and fade back into deep black
     this.presIter = 16;
     this.diffIter = 4;
     this.viscIter = 2;
-    this.visc = 0.001;
-    this.diff = 0.0001;
-    this.vorticity = 0.8;
+    this.visc = 0.0008;
+    this.diff = 0.00018;
+    this.vorticity = 1.4;
     this.vorticityEnabled = true;
     this.viscosityEnabled = false;
     this.buoyancyEnabled = false;
     this.gravityEnabled = false;
     this.jelloEnabled = false;
-    this.densityDecay = 0.995;
-    this.velocityDecay = 0.996;
+    this.densityDecay = 0.984;
+    this.velocityDecay = 0.978;
 
     // Rendering options
     this.shaderMode = "plasma"; // "plasma" | "colormap" | "density" | "velocity" | "curl" | "pressure"
@@ -48,9 +51,9 @@ export class PlasmaFluid {
     this.lighting3d = false;
     this.lineMode = "none"; // "none" | "velocity"
 
-    // Advected glowing plasma flecks/sparks
+    // Tiny delicate glowing plasma flecks advected along fluid currents
     this.particles = [];
-    for (let i = 0; i < 480; ++i) {
+    for (let i = 0; i < 360; ++i) {
       this.particles.push({
         x: Math.random(),
         y: Math.random(),
@@ -89,17 +92,16 @@ export class PlasmaFluid {
   }
 
   seedMenuBackdrop() {
-    this.addSplat(0.24, 0.45, 9, -4, 0.14, 0.46, 1.65, 16);
-    this.addSplat(0.38, 0.72, 6, -7, 0.1, 0.38, 1.45, 14);
-    this.addSplat(0.76, 0.28, -8, 5, 1.45, 0.56, 0.12, 15);
-    this.addSplat(0.84, 0.64, -6, -4, 1.15, 0.42, 0.08, 12);
+    // Moody, subtle deep-sapphire (left) & warm burnt-amber (right) wisps
+    this.addSplat(0.2, 0.55, 1.4, -0.6, 0.04, 0.14, 0.55, 16);
+    this.addSplat(0.8, 0.42, -1.4, 0.6, 0.48, 0.17, 0.03, 16);
   }
 
   addSplat(nx, ny, fx, fy, cr, cg, cb, radius = 3) {
     const cx = Math.max(1, Math.min(this.w, Math.round(nx * this.w)));
     const cy = Math.max(1, Math.min(this.h, Math.round(ny * this.h)));
     const r2 = radius * radius;
-    const invSigma = 1 / Math.max(0.9, r2 * 0.48);
+    const invSigma = 1 / Math.max(0.9, r2 * 0.42);
 
     for (let dy = -radius; dy <= radius; ++dy) {
       const y = cy + dy;
@@ -111,11 +113,13 @@ export class PlasmaFluid {
         if (d2 > r2) continue;
         const falloff = Math.exp(-d2 * invSigma);
         const idx = this._idx(x, y);
-        this.u[idx] += fx * falloff;
-        this.v[idx] += fy * falloff;
-        this.r[idx] = Math.min(5.0, this.r[idx] + cr * falloff);
-        this.g[idx] = Math.min(5.0, this.g[idx] + cg * falloff);
-        this.b[idx] = Math.min(5.0, this.b[idx] + cb * falloff);
+        const nu = this.u[idx] + fx * falloff;
+        const nv = this.v[idx] + fy * falloff;
+        this.u[idx] = Math.max(-MAX_VEL, Math.min(MAX_VEL, nu));
+        this.v[idx] = Math.max(-MAX_VEL, Math.min(MAX_VEL, nv));
+        this.r[idx] = Math.min(MAX_DENS, this.r[idx] + cr * falloff);
+        this.g[idx] = Math.min(MAX_DENS, this.g[idx] + cg * falloff);
+        this.b[idx] = Math.min(MAX_DENS, this.b[idx] + cb * falloff);
       }
     }
   }
@@ -178,38 +182,43 @@ export class PlasmaFluid {
     const vd = this.velocityDecay;
     const dd = this.densityDecay;
     for (let i = 0; i < this.size; ++i) {
-      this.u[i] *= vd;
-      this.v[i] *= vd;
+      let uVal = this.u[i] * vd;
+      let vVal = this.v[i] * vd;
+      if (uVal > MAX_VEL) uVal = MAX_VEL;
+      else if (uVal < -MAX_VEL) uVal = -MAX_VEL;
+      if (vVal > MAX_VEL) vVal = MAX_VEL;
+      else if (vVal < -MAX_VEL) vVal = -MAX_VEL;
+      this.u[i] = uVal;
+      this.v[i] = vVal;
       this.r[i] *= dd;
       this.g[i] *= dd;
       this.b[i] *= dd;
     }
 
+    // Advect tiny delicate sparks
     for (let i = 0; i < this.particles.length; ++i) {
       const p = this.particles[i];
       const vel = this.sampleVelocity(p.x, p.y);
-      p.vx = vel.x * 0.09;
-      p.vy = vel.y * 0.09;
-      p.x += p.vx * clampedDt * 18;
-      p.y += p.vy * clampedDt * 18;
-      p.life -= clampedDt * 0.14;
+      p.vx = vel.x * 0.028;
+      p.vy = vel.y * 0.028;
+      p.x += p.vx * clampedDt * 8.5;
+      p.y += p.vy * clampedDt * 8.5;
+      p.life -= clampedDt * 0.22;
 
       if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1 || p.life <= 0) {
         p.x = Math.random();
         p.y = Math.random();
-        p.life = 0.6 + Math.random() * 0.4;
+        p.life = 0.55 + Math.random() * 0.45;
         p.vx = 0;
         p.vy = 0;
       }
     }
   }
 
-  // Ron Fedkiw vorticity confinement — restores small-scale swirls lost to numerical damping
   _applyVorticityConfinement(dt) {
     const stride = this.w + 2;
     const eps = this.vorticity;
 
-    // 1. Compute curl (z-component of vorticity)
     for (let j = 1; j <= this.h; ++j) {
       let idx = 1 + stride * j;
       for (let i = 1; i <= this.w; ++i, ++idx) {
@@ -219,7 +228,6 @@ export class PlasmaFluid {
       }
     }
 
-    // 2. Apply confinement force N x omega
     for (let j = 2; j < this.h; ++j) {
       let idx = 2 + stride * j;
       for (let i = 2; i < this.w; ++i, ++idx) {
@@ -234,7 +242,7 @@ export class PlasmaFluid {
         if (len > 1e-5) {
           nx /= len;
           ny /= len;
-          const wVal = this.curl[idx];
+          const wVal = Math.max(-6, Math.min(6, this.curl[idx]));
           this.u[idx] += eps * ny * wVal * dt;
           this.v[idx] -= eps * nx * wVal * dt;
         }
@@ -243,7 +251,6 @@ export class PlasmaFluid {
   }
 
   _velStep(dt) {
-    // Dedicated buffers: NEVER alias uPrev/vPrev with div/pressure!
     const viscVal = this.viscosityEnabled ? this.visc * 8.0 : this.visc;
 
     this.uPrev.set(this.u);
@@ -287,7 +294,6 @@ export class PlasmaFluid {
   }
 
   _advect(bnd, d, d0, u, v, dt) {
-    // Uniform isotropic advection scale matching uniform Poisson solve
     const dt0 = dt * 16.0;
     const maxX = this.w + 0.5;
     const maxY = this.h + 0.5;
@@ -327,7 +333,6 @@ export class PlasmaFluid {
   _project(u, v, p, div) {
     const stride = this.w + 2;
 
-    // Uniform grid spacing (exact Jos Stam GDC03) so Poisson solve matches discrete Laplacian
     for (let j = 1; j <= this.h; ++j) {
       let idx = 1 + stride * j;
       for (let i = 1; i <= this.w; ++i, ++idx) {
@@ -407,27 +412,27 @@ export class PlasmaFluid {
           bByte = p < 0 ? Math.min(255, Math.floor(-p)) : 0;
         } else if (mode === "density") {
           const d = (this.r[idx] + this.g[idx] + this.b[idx]) * 0.35;
-          const v = Math.min(255, Math.floor((1 - Math.exp(-d * 1.35)) * 255));
+          const v = Math.min(255, Math.floor((1 - Math.exp(-d * 1.1)) * 255));
           rByte = v;
           gByte = v;
           bByte = v;
         } else if (mode === "colormap") {
           const lut = COLORMAP_LUTS[this.colormap] || COLORMAP_LUTS.blackbody;
-          const dens = (this.r[idx] + this.g[idx] + this.b[idx]) * 0.45;
-          const lutIdx = Math.min(255, Math.max(0, Math.floor((1 - Math.exp(-dens * 1.1)) * 255))) * 3;
+          const dens = (this.r[idx] + this.g[idx] + this.b[idx]) * 0.38;
+          const lutIdx = Math.min(255, Math.max(0, Math.floor((1 - Math.exp(-dens * 1.0)) * 255))) * 3;
           rByte = lut[lutIdx];
           gByte = lut[lutIdx + 1];
           bByte = lut[lutIdx + 2];
         } else {
-          // Default "plasma" shader: vivid HDR-like tone mapping blended with subtle LUT richness
+          // Moody dark-base plasma tone curve: velvety obsidian shadows, vivid neon cores only on real impacts
           const rr = this.r[idx];
           const gg = this.g[idx];
           const bb = this.b[idx];
-          const lum = rr * 0.25 + gg * 0.4 + bb * 0.35;
-          const boost = lum > 1.2 ? (lum - 1.2) * 0.35 : 0;
-          rByte = Math.min(255, Math.floor((1 - Math.exp(-(rr + boost) * 1.15)) * 255));
-          gByte = Math.min(255, Math.floor((1 - Math.exp(-(gg + boost) * 1.15)) * 255));
-          bByte = Math.min(255, Math.floor((1 - Math.exp(-(bb + boost) * 1.15)) * 255));
+          const lum = rr * 0.3 + gg * 0.4 + bb * 0.3;
+          const core = lum > 1.5 ? (lum - 1.5) * 0.22 : 0;
+          rByte = Math.min(255, Math.floor(Math.pow(1 - Math.exp(-(rr + core) * 0.92), 1.25) * 255));
+          gByte = Math.min(255, Math.floor(Math.pow(1 - Math.exp(-(gg + core) * 0.92), 1.25) * 255));
+          bByte = Math.min(255, Math.floor(Math.pow(1 - Math.exp(-(bb + core) * 0.92), 1.25) * 255));
         }
 
         if (this.lighting3d) {
@@ -466,26 +471,30 @@ export class PlasmaFluid {
           const py = (j / this.h) * targetH;
           targetCtx.beginPath();
           targetCtx.moveTo(px, py);
-          targetCtx.lineTo(px + vx * 3.2, py + vy * 3.2);
+          targetCtx.lineTo(px + vx * 2.5, py + vy * 2.5);
           targetCtx.stroke();
         }
       }
     }
 
+    // Delicate glowing flecks — strictly capped length (max 10px), never giant white sticks!
     if (showParticles && (mode === "plasma" || mode === "colormap")) {
       targetCtx.globalCompositeOperation = "lighter";
       for (let i = 0; i < this.particles.length; ++i) {
         const p = this.particles[i];
-        const speed = Math.hypot(p.vx, p.vy);
-        if (speed < 0.015) continue;
+        const dxRaw = p.vx * targetW * 0.045;
+        const dyRaw = p.vy * targetH * 0.045;
+        const len = Math.hypot(dxRaw, dyRaw);
+        if (len < 0.8) continue;
+        const scale = len > 10 ? 10 / len : 1;
         const px = p.x * targetW;
         const py = p.y * targetH;
-        const alpha = Math.min(0.65, speed * 2.2) * Math.min(1, p.life * 2);
+        const alpha = Math.min(0.42, len * 0.07) * Math.min(1, p.life * 2);
         targetCtx.strokeStyle = `rgba(255, 225, 255, ${alpha.toFixed(2)})`;
-        targetCtx.lineWidth = 1.4;
+        targetCtx.lineWidth = 1.25;
         targetCtx.beginPath();
         targetCtx.moveTo(px, py);
-        targetCtx.lineTo(px - p.vx * targetW * 0.14, py - p.vy * targetH * 0.14);
+        targetCtx.lineTo(px - dxRaw * scale, py - dyRaw * scale);
         targetCtx.stroke();
       }
     }

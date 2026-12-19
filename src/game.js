@@ -826,28 +826,28 @@ class PlasmaPongApp {
 
   _stepAmbientMenu(dt) {
     this.ambientTime += dt;
-    // Soft, slow drifting blue/amber plasma nebula (no harsh point emitters)
+    // Whisper-soft, moody deep-sapphire & burnt-amber wisps matching official v1.3b menu
     const t = this.ambientTime;
-    const bx = 0.25 + Math.sin(t * 0.28) * 0.16;
-    const by = 0.5 + Math.cos(t * 0.22) * 0.22;
-    const ax = 0.75 + Math.cos(t * 0.24) * 0.16;
-    const ay = 0.46 + Math.sin(t * 0.29) * 0.22;
+    const bx = 0.22 + Math.sin(t * 0.24) * 0.14;
+    const by = 0.56 + Math.cos(t * 0.2) * 0.2;
+    const ax = 0.78 + Math.cos(t * 0.22) * 0.14;
+    const ay = 0.42 + Math.sin(t * 0.25) * 0.2;
 
-    this.plasma.addSplat(bx, by, Math.cos(t * 0.35) * 0.9, Math.sin(t * 0.3) * 0.9, 0.012, 0.032, 0.095, 18);
-    this.plasma.addSplat(ax, ay, Math.sin(t * 0.3) * 0.9, -Math.cos(t * 0.35) * 0.9, 0.085, 0.036, 0.008, 18);
+    this.plasma.addSplat(bx, by, Math.cos(t * 0.32) * 0.55, Math.sin(t * 0.27) * 0.55, 0.005, 0.018, 0.062, 16);
+    this.plasma.addSplat(ax, ay, Math.sin(t * 0.27) * 0.55, -Math.cos(t * 0.32) * 0.55, 0.056, 0.022, 0.005, 16);
 
-    // Interactive mouse swirl right on the menu!
+    // Subtle interactive mouse swirl right on the menu
     const mdx = this.mouse.x - this.mouse.px;
     const mdy = this.mouse.y - this.mouse.py;
     if (Math.hypot(mdx, mdy) > 1.5) {
       this.plasma.addSplat(
         this.mouse.x / ARENA_W,
         this.mouse.y / ARENA_H,
-        mdx * 0.45,
-        mdy * 0.45,
-        0.1,
-        0.22,
-        0.48,
+        Math.max(-3.5, Math.min(3.5, mdx * 0.18)),
+        Math.max(-3.5, Math.min(3.5, mdy * 0.18)),
+        0.02,
+        0.055,
+        0.13,
         6
       );
     }
@@ -884,11 +884,46 @@ class PlasmaPongApp {
   }
 
   _render() {
-    this.plasma.render(this.ctx, ARENA_W, ARENA_H, this.showParticles);
+    const inGame =
+      this.mode === "single" ||
+      this.mode === "sandbox" ||
+      this.mode === "classic4p" ||
+      this.mode === "mp-playing";
+    this.plasma.render(this.ctx, ARENA_W, ARENA_H, this.showParticles && inGame);
 
     const pal = this._pal();
 
     if (this.mode === "single") {
+      // Visual PUSH beam / SUCK vortex indicator right at the player's paddle
+      const leftFace = PADDLE_MARGIN + PADDLE_W;
+      if (this.mouse.left && this.energy > 1 && !this.ballCaught) {
+        const grad = this.ctx.createLinearGradient(leftFace, this.leftPadY, leftFace + 280, this.leftPadY);
+        grad.addColorStop(0, "rgba(255, 130, 220, 0.42)");
+        grad.addColorStop(1, "rgba(255, 130, 220, 0)");
+        this.ctx.save();
+        this.ctx.fillStyle = grad;
+        this.ctx.beginPath();
+        this.ctx.moveTo(leftFace, this.leftPadY - PADDLE_H * 0.45);
+        this.ctx.lineTo(leftFace + 280, this.leftPadY - PADDLE_H * 1.15);
+        this.ctx.lineTo(leftFace + 280, this.leftPadY + PADDLE_H * 1.15);
+        this.ctx.lineTo(leftFace, this.leftPadY + PADDLE_H * 0.45);
+        this.ctx.closePath();
+        this.ctx.fill();
+        this.ctx.restore();
+      } else if (this.mouse.right && this.energy > 1) {
+        const grad = this.ctx.createRadialGradient(leftFace + 10, this.leftPadY, 8, leftFace + 10, this.leftPadY, 175);
+        grad.addColorStop(0, "rgba(80, 195, 255, 0.46)");
+        grad.addColorStop(1, "rgba(80, 195, 255, 0)");
+        this.ctx.save();
+        this.ctx.fillStyle = grad;
+        this.ctx.beginPath();
+        this.ctx.arc(leftFace + 10, this.leftPadY, 175, -Math.PI * 0.48, Math.PI * 0.48);
+        this.ctx.lineTo(leftFace + 10, this.leftPadY);
+        this.ctx.closePath();
+        this.ctx.fill();
+        this.ctx.restore();
+      }
+
       this._drawGlowPaddle(
         PADDLE_MARGIN,
         this.leftPadY - PADDLE_H / 2,
