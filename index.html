@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PlasmaPong v0.5</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="screen-wrap">
+    <canvas id="screen" width="640" height="480" aria-label="PlasmaPong"></canvas>
+    <div id="overlay" class="overlay hidden" role="status" aria-live="polite">
+      <div id="overlay-text" class="overlay-text"></div>
+      <div id="overlay-hint" class="overlay-hint"></div>
+    </div>
+  </main>
+
+  <script type="module" src="src/game.js"></script>
+</body>
+</html>
