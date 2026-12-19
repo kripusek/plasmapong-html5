@@ -24,6 +24,7 @@ export class PlasmaFluid {
 
     this.curl = new Float32Array(this.size);
     this.pressure = new Float32Array(this.size);
+    this.div = new Float32Array(this.size);
     this._tmp = new Float32Array(this.size);
 
     // Tuned parameters
@@ -84,6 +85,7 @@ export class PlasmaFluid {
     this.bPrev.fill(0);
     this.curl.fill(0);
     this.pressure.fill(0);
+    this.div.fill(0);
   }
 
   seedMenuBackdrop() {
@@ -241,28 +243,30 @@ export class PlasmaFluid {
   }
 
   _velStep(dt) {
+    // Dedicated buffers: NEVER alias uPrev/vPrev with div/pressure!
     const viscVal = this.viscosityEnabled ? this.visc * 8.0 : this.visc;
-    let tmp;
-    tmp = this.uPrev; this.uPrev = this.u; this.u = tmp;
+
+    this.uPrev.set(this.u);
     this._diffuse(1, this.u, this.uPrev, viscVal, dt, this.viscIter);
 
-    tmp = this.vPrev; this.vPrev = this.v; this.v = tmp;
+    this.vPrev.set(this.v);
     this._diffuse(2, this.v, this.vPrev, viscVal, dt, this.viscIter);
 
-    this._project(this.u, this.v, this.pressure, this.vPrev);
+    this._project(this.u, this.v, this.pressure, this.div);
 
-    tmp = this.uPrev; this.uPrev = this.u; this.u = tmp;
-    tmp = this.vPrev; this.vPrev = this.v; this.v = tmp;
+    this.uPrev.set(this.u);
+    this.vPrev.set(this.v);
 
     this._advect(1, this.u, this.uPrev, this.uPrev, this.vPrev, dt);
     this._advect(2, this.v, this.vPrev, this.uPrev, this.vPrev, dt);
 
-    this._project(this.u, this.v, this.pressure, this.vPrev);
+    this._project(this.u, this.v, this.pressure, this.div);
   }
 
   _densStep(x, x0, dt) {
-    this._tmp.set(x);
-    this._diffuse(0, x0, this._tmp, this.diff, dt, this.diffIter);
+    x0.set(x);
+    this._diffuse(0, x, x0, this.diff, dt, this.diffIter);
+    x0.set(x);
     this._advect(0, x, x0, this.u, this.v, dt);
   }
 
@@ -283,8 +287,8 @@ export class PlasmaFluid {
   }
 
   _advect(bnd, d, d0, u, v, dt) {
-    const dt0x = dt * this.w;
-    const dt0y = dt * this.h;
+    // Uniform isotropic advection scale matching uniform Poisson solve
+    const dt0 = dt * 16.0;
     const maxX = this.w + 0.5;
     const maxY = this.h + 0.5;
     const stride = this.w + 2;
@@ -292,8 +296,8 @@ export class PlasmaFluid {
     for (let j = 1; j <= this.h; ++j) {
       let idx = 1 + stride * j;
       for (let i = 1; i <= this.w; ++i, ++idx) {
-        let x = i - dt0x * u[idx];
-        let y = j - dt0y * v[idx];
+        let x = i - dt0 * u[idx];
+        let y = j - dt0 * v[idx];
 
         if (x < 0.5) x = 0.5;
         if (x > maxX) x = maxX;
@@ -322,13 +326,12 @@ export class PlasmaFluid {
 
   _project(u, v, p, div) {
     const stride = this.w + 2;
-    const hx = 1.0 / this.w;
-    const hy = 1.0 / this.h;
 
+    // Uniform grid spacing (exact Jos Stam GDC03) so Poisson solve matches discrete Laplacian
     for (let j = 1; j <= this.h; ++j) {
       let idx = 1 + stride * j;
       for (let i = 1; i <= this.w; ++i, ++idx) {
-        div[idx] = -0.5 * (hx * (u[idx + 1] - u[idx - 1]) + hy * (v[idx + stride] - v[idx - stride]));
+        div[idx] = -0.5 * ((u[idx + 1] - u[idx - 1]) + (v[idx + stride] - v[idx - stride]));
         p[idx] = 0;
       }
     }
@@ -348,8 +351,8 @@ export class PlasmaFluid {
     for (let j = 1; j <= this.h; ++j) {
       let idx = 1 + stride * j;
       for (let i = 1; i <= this.w; ++i, ++idx) {
-        u[idx] -= 0.5 * this.w * (p[idx + 1] - p[idx - 1]);
-        v[idx] -= 0.5 * this.h * (p[idx + stride] - p[idx - stride]);
+        u[idx] -= 0.5 * (p[idx + 1] - p[idx - 1]);
+        v[idx] -= 0.5 * (p[idx + stride] - p[idx - stride]);
       }
     }
     this._setBnd(1, u);
