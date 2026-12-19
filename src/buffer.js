@@ -38,7 +38,16 @@ export class PixelBuffer {
     this.data32.fill(this._clearColor);
   }
 
+  clearTransparent() {
+    this.data32.fill(0);
+  }
+
   output(ctx) {
     ctx.putImageData(this.imageData, 0, 0);
+  }
+
+  outputOverlay(ctx, overlayCanvas, overlayCtx) {
+    overlayCtx.putImageData(this.imageData, 0, 0);
+    ctx.drawImage(overlayCanvas, 0, 0);
   }
 }

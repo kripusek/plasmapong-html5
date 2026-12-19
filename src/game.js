@@ -6,12 +6,21 @@ import { Human } from "./control.js";
 import { HorizPaddle, VertPaddle } from "./paddle.js";
 import { Ball } from "./ball.js";
 import { sign } from "./misc.js";
+import { PlasmaFluid } from "./plasma.js";
 import {
   MultiplayerClient,
   SLOT_NAMES,
   generateRoomCode,
   getDefaultServerUrl,
 } from "./multiplayer.js";
+
+// Neon plasma color palettes (cycles on every paddle bounce)
+const PLASMA_PALETTES = [
+  { ball: [1.9, 1.3, 0.25], paddle: [0.15, 1.4, 0.55], jet: [0.2, 1.1, 2.2] },
+  { ball: [0.35, 1.7, 2.0], paddle: [1.4, 0.2, 1.6], jet: [1.8, 0.3, 0.9] },
+  { ball: [2.0, 0.45, 0.25], paddle: [0.2, 1.6, 1.2], jet: [0.4, 0.5, 2.2] },
+  { ball: [1.2, 0.35, 2.1], paddle: [1.6, 1.5, 0.2], jet: [0.2, 1.9, 1.1] },
+];
 
 class PlasmaPong {
   static WIDTH = 640;
@@ -41,6 +50,21 @@ class PlasmaPong {
     this.canvas = ui.canvas;
     this.ctx = this.canvas.getContext("2d", { alpha: false });
     this.pixels = new PixelBuffer(PlasmaPong.WIDTH, PlasmaPong.HEIGHT, 0x000000);
+
+    // Offscreen overlay canvas for compositing crisp pixels over smooth Navier-Stokes plasma
+    this.overlayCanvas = document.createElement("canvas");
+    this.overlayCanvas.width = PlasmaPong.WIDTH;
+    this.overlayCanvas.height = PlasmaPong.HEIGHT;
+    this.overlayCtx = this.overlayCanvas.getContext("2d");
+
+    // Real-time 2D Navier-Stokes plasma simulation (toggleable)
+    this.plasma = new PlasmaFluid(96, 72, 6);
+    this.plasmaEnabled = true;
+    this.paletteIdx = 0;
+    this.prevPaddlePos = [320, 320, 240, 240];
+    this.prevMpBall = null;
+    this.prevMpBounces = 0;
+    this.fluidForceFrac = { x: 0, y: 0 };
 
     // "menu" | "solo" | "mp-connect" | "lobby" | "mp-playing"
     this.mode = "menu";
@@ -131,6 +155,10 @@ class PlasmaPong {
     this.accumulator = 0.0;
     this.lastTime = null;
     this.baseSpeed = 100;
+    this.paletteIdx = 0;
+    this.fluidForceFrac = { x: 0, y: 0 };
+    this.prevPaddlePos = [PlasmaPong.BALL_START_X, PlasmaPong.BALL_START_X, PlasmaPong.BALL_START_Y, PlasmaPong.BALL_START_Y];
+    this.plasma.clear();
 
     this.mouse.x = PlasmaPong.BALL_START_X;
     this.mouse.y = PlasmaPong.BALL_START_Y;
@@ -256,8 +284,78 @@ class PlasmaPong {
         pos[bounceAxis] = pos[bounceAxis] + 2 * overage - sign(prevDiff);
         speed[bounceAxis] = -speed[bounceAxis];
         speed[otherAxis] = Math.trunc((relative * this.baseSpeed) / extent);
+
+        if (this.plasmaEnabled) {
+          this.paletteIdx = (this.paletteIdx + 1) % PLASMA_PALETTES.length;
+          const pal = PLASMA_PALETTES[this.paletteIdx];
+          this.plasma.addSplat(
+            pos.x / PlasmaPong.WIDTH,
+            pos.y / PlasmaPong.HEIGHT,
+            speed.x * 0.08,
+            speed.y * 0.08,
+            pal.ball[0] * 1.4,
+            pal.ball[1] * 1.4,
+            pal.ball[2] * 1.4,
+            4
+          );
+        }
       }
     }
+  }
+
+  _injectPlasmaFromState(ballPos, ballVel, paddlePositions, dt) {
+    const pal = PLASMA_PALETTES[this.paletteIdx];
+
+    // Ball glowing wake
+    this.plasma.addSplat(
+      ballPos.x / PlasmaPong.WIDTH,
+      ballPos.y / PlasmaPong.HEIGHT,
+      ballVel.x * 0.035,
+      ballVel.y * 0.035,
+      pal.ball[0] * 0.55,
+      pal.ball[1] * 0.55,
+      pal.ball[2] * 0.55,
+      2
+    );
+
+    // Paddles motion wisps & LMB push / RMB suck plasma jets
+    const push = this.mouse.buttons.left ? 1 : 0;
+    const suck = this.mouse.buttons.right ? -1 : 0;
+    const jetDir = push + suck; // +1 push, -1 suck, 0 idle
+
+    for (let i = 0; i < 4; ++i) {
+      const isHoriz = i === 0 || i === 1;
+      const cur = paddlePositions[i];
+      const delta = cur - this.prevPaddlePos[i];
+      this.prevPaddlePos[i] = cur;
+
+      const nx = isHoriz
+        ? cur / PlasmaPong.WIDTH
+        : (i === 2 ? PlasmaPong.MARGIN : PlasmaPong.WIDTH - PlasmaPong.MARGIN - 1) / PlasmaPong.WIDTH;
+      const ny = isHoriz
+        ? (i === 0 ? PlasmaPong.MARGIN : PlasmaPong.HEIGHT - PlasmaPong.MARGIN - 1) / PlasmaPong.HEIGHT
+        : cur / PlasmaPong.HEIGHT;
+
+      if (Math.abs(delta) > 0.5) {
+        const fx = isHoriz ? Math.max(-18, Math.min(18, delta * 0.8)) : 0;
+        const fy = isHoriz ? 0 : Math.max(-18, Math.min(18, delta * 0.8));
+        this.plasma.addSplat(nx, ny, fx, fy, pal.paddle[0] * 0.45, pal.paddle[1] * 0.45, pal.paddle[2] * 0.45, 2);
+      }
+
+      if (jetDir !== 0 && (this.mode === "solo" || i === this.mp.mySlot)) {
+        const jStrength = 22 * jetDir;
+        let fx = 0;
+        let fy = 0;
+        if (i === 0) fy = jStrength;
+        if (i === 1) fy = -jStrength;
+        if (i === 2) fx = jStrength;
+        if (i === 3) fx = -jStrength;
+        const jc = jetDir > 0 ? pal.jet : pal.paddle;
+        this.plasma.addSplat(nx, ny, fx, fy, jc[0] * 0.75, jc[1] * 0.75, jc[2] * 0.75, 3);
+      }
+    }
+
+    this.plasma.step(dt);
   }
 
   _stepSoloSimulation(delta) {
@@ -273,22 +371,65 @@ class PlasmaPong {
         this.drawObjects[i].update();
       }
       for (let i = 0; i < PlasmaPong.NUM_BALLS; ++i) {
-        this._bouncePaddles(this.balls[i]);
-        const pos = this.balls[i].pos();
+        const ball = this.balls[i];
+        const pos = ball.pos();
+        const speed = ball.speed();
+
+        // In Plasma mode, Navier-Stokes velocity subtly bends/pushes the ball
+        if (this.plasmaEnabled) {
+          const fv = this.plasma.sampleVelocity(pos.x / PlasmaPong.WIDTH, pos.y / PlasmaPong.HEIGHT);
+          this.fluidForceFrac.x += fv.x * 0.35;
+          this.fluidForceFrac.y += fv.y * 0.35;
+          const dx = Math.trunc(this.fluidForceFrac.x);
+          const dy = Math.trunc(this.fluidForceFrac.y);
+          if (dx !== 0) {
+            this.fluidForceFrac.x -= dx;
+            speed.x = Math.max(-280, Math.min(280, speed.x + dx));
+            if (Math.abs(speed.x) < 35) speed.x = sign(speed.x) * 35;
+          }
+          if (dy !== 0) {
+            this.fluidForceFrac.y -= dy;
+            speed.y = Math.max(-280, Math.min(280, speed.y + dy));
+            if (Math.abs(speed.y) < 35) speed.y = sign(speed.y) * 35;
+          }
+        }
+
+        this._bouncePaddles(ball);
         if (pos.x < 0 || pos.x >= PlasmaPong.WIDTH || pos.y < 0 || pos.y >= PlasmaPong.HEIGHT) {
           this.quit = true;
         }
       }
       this.accumulator -= PlasmaPong.PHYSICS_STEP;
     }
+
+    if (this.plasmaEnabled && !this.paused && this.balls[0]) {
+      const b = this.balls[0];
+      const padPos = [
+        this.paddles[0].pos().x,
+        this.paddles[1].pos().x,
+        this.paddles[2].pos().y,
+        this.paddles[3].pos().y,
+      ];
+      this._injectPlasmaFromState(b.pos(), b.speed(), padPos, delta);
+    }
   }
 
   _renderSoloFrame() {
-    for (let i = 0; i < this.drawObjects.length; ++i) {
-      this.drawObjects[i].draw(this.pixels);
+    if (this.plasmaEnabled) {
+      this.plasma.render(this.ctx, PlasmaPong.WIDTH, PlasmaPong.HEIGHT);
+      this.pixels.clearTransparent();
+      for (let i = 0; i < this.drawObjects.length; ++i) {
+        this.drawObjects[i].draw(this.pixels);
+      }
+      this.pixels.outputOverlay(this.ctx, this.overlayCanvas, this.overlayCtx);
+      this.pixels.clearTransparent();
+    } else {
+      for (let i = 0; i < this.drawObjects.length; ++i) {
+        this.drawObjects[i].draw(this.pixels);
+      }
+      this.pixels.output(this.ctx);
+      this.pixels.clear();
     }
-    this.pixels.output(this.ctx);
-    this.pixels.clear();
   }
 
   _soloLoop = (now) => {
@@ -346,6 +487,9 @@ class PlasmaPong {
 
     if (lobby.phase === "lobby") {
       this._stopRaf();
+      this.prevMpBall = null;
+      this.prevMpBounces = 0;
+      this.plasma.clear();
       this._showMode("lobby");
       this._renderLobby(lobby);
       this._renderSoloFrame();
@@ -446,6 +590,36 @@ class PlasmaPong {
   }
 
   _renderMpFrame(state) {
+    if (this.plasmaEnabled) {
+      const bx = state.ball.x;
+      const by = state.ball.y;
+      const vx = this.prevMpBall ? (bx - this.prevMpBall.x) * 30 : 80;
+      const vy = this.prevMpBall ? (by - this.prevMpBall.y) * 30 : 80;
+      this.prevMpBall = { x: bx, y: by };
+
+      if ((state.bounces ?? 0) > this.prevMpBounces) {
+        this.prevMpBounces = state.bounces;
+        this.paletteIdx = (this.paletteIdx + 1) % PLASMA_PALETTES.length;
+        const pal = PLASMA_PALETTES[this.paletteIdx];
+        this.plasma.addSplat(
+          bx / PlasmaPong.WIDTH,
+          by / PlasmaPong.HEIGHT,
+          vx * 0.08,
+          vy * 0.08,
+          pal.ball[0] * 1.4,
+          pal.ball[1] * 1.4,
+          pal.ball[2] * 1.4,
+          4
+        );
+      }
+
+      if (!state.paused) {
+        this._injectPlasmaFromState({ x: bx, y: by }, { x: vx, y: vy }, state.paddles, 0.033);
+      }
+      this.plasma.render(this.ctx, PlasmaPong.WIDTH, PlasmaPong.HEIGHT);
+      this.pixels.clearTransparent();
+    }
+
     const half = Math.trunc(PlasmaPong.PADDLE_LENGTH / 2);
 
     // Ball (exact 2x2 square matching Ball::draw)
@@ -478,8 +652,13 @@ class PlasmaPong {
       this.pixels.setPixel(PlasmaPong.WIDTH - PlasmaPong.MARGIN - 1, y, PaddleColor(3, this.mp.mySlot));
     }
 
-    this.pixels.output(this.ctx);
-    this.pixels.clear();
+    if (this.plasmaEnabled) {
+      this.pixels.outputOverlay(this.ctx, this.overlayCanvas, this.overlayCtx);
+      this.pixels.clearTransparent();
+    } else {
+      this.pixels.output(this.ctx);
+      this.pixels.clear();
+    }
   }
 
   _escapeHtml(text) {
@@ -573,6 +752,17 @@ class PlasmaPong {
     this.ui.btnSolo.addEventListener("click", () => this.startSolo());
     this.ui.btnOpenMp.addEventListener("click", () => this._showMode("mp-connect"));
     this.ui.btnBackMenu.addEventListener("click", () => this._showMode("menu"));
+    this.ui.btnTogglePlasma.addEventListener("click", () => {
+      this.plasmaEnabled = !this.plasmaEnabled;
+      this.ui.btnTogglePlasma.textContent = `PLASMA: ${this.plasmaEnabled ? "ON" : "OFF"}`;
+      if (!this.plasmaEnabled) {
+        this.plasma.clear();
+        this._renderSoloFrame();
+      }
+    });
+
+    // Prevent browser context menu on canvas so Right-Click SUCK works cleanly
+    this.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
     // Connect buttons
     this.ui.btnCreateRoom.addEventListener("click", () => {
@@ -726,6 +916,7 @@ const ui = {
   menuPanel: document.getElementById("menu-panel"),
   btnSolo: document.getElementById("btn-solo"),
   btnOpenMp: document.getElementById("btn-open-mp"),
+  btnTogglePlasma: document.getElementById("btn-toggle-plasma"),
   mpConnectPanel: document.getElementById("mp-connect-panel"),
   inputName: document.getElementById("input-name"),
   inputRoom: document.getElementById("input-room"),
