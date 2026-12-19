@@ -217,6 +217,7 @@ class PlasmaPongApp {
     );
 
     if (mode === "menu" || mode === "options" || mode === "help" || mode === "mp-connect" || mode === "lobby") {
+      this._unlockPointer();
       this.ui.overlay.classList.add("hidden");
       this.ui.overlayActions.classList.add("hidden");
     }
@@ -1268,14 +1269,43 @@ class PlasmaPongApp {
 
   // -------------------- EVENTS --------------------
 
-  _updateMouse(e) {
-    const rect = this.canvas.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
+  _lockPointer() {
+    if (document.pointerLockElement !== this.canvas && this.canvas.requestPointerLock) {
+      try {
+        const res = this.canvas.requestPointerLock();
+        if (res && typeof res.catch === "function") res.catch(() => {});
+      } catch {
+        // ignore if browser refuses pointer lock
+      }
+    }
+  }
 
-    const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-    this.mouse.x = nx * ARENA_W;
-    this.mouse.y = ny * ARENA_H;
+  _unlockPointer() {
+    if (document.pointerLockElement && document.exitPointerLock) {
+      try {
+        document.exitPointerLock();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  _updateMouse(e) {
+    let nx, ny;
+    if (document.pointerLockElement === this.canvas) {
+      // Relative movement while cursor is locked (never leaves the arena!)
+      this.mouse.x = Math.max(0, Math.min(ARENA_W, this.mouse.x + e.movementX));
+      this.mouse.y = Math.max(0, Math.min(ARENA_H, this.mouse.y + e.movementY));
+      nx = this.mouse.x / ARENA_W;
+      ny = this.mouse.y / ARENA_H;
+    } else {
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+      this.mouse.x = nx * ARENA_W;
+      this.mouse.y = ny * ARENA_H;
+    }
 
     if (this.mode === "mp-playing" && this.mp.mySlot !== null) {
       const slot = this.mp.mySlot;
@@ -1355,7 +1385,11 @@ class PlasmaPongApp {
         this._setMode("options");
       }
     });
-    this.ui.btnSolo.addEventListener("click", () => { this.sfx.buttonPress(); this.startSinglePlayer(); });
+    this.ui.btnSolo.addEventListener("click", () => {
+      this.sfx.buttonPress();
+      this.startSinglePlayer();
+      this._lockPointer();
+    });
     this.ui.btnOpenMp.addEventListener("click", () => { this.sfx.buttonPress(); this._setMode("mp-connect"); });
     this.ui.btnSandbox.addEventListener("click", () => { this.sfx.buttonPress(); this.startSandbox(); });
 
@@ -1411,7 +1445,11 @@ class PlasmaPongApp {
       this.ui.btnOverlayLobby.classList.add("hidden");
     });
     this.ui.btnHelp.addEventListener("click", () => { this.sfx.buttonPress(); this._setMode("help"); });
-    this.ui.btnQuit.addEventListener("click", () => { this.sfx.buttonPress(); this.startClassic4P(); });
+    this.ui.btnQuit.addEventListener("click", () => {
+      this.sfx.buttonPress();
+      this.startClassic4P();
+      this._lockPointer();
+    });
 
     // Options controls
     this.ui.optSfxVol.addEventListener("input", (e) => {
@@ -1583,6 +1621,11 @@ class PlasmaPongApp {
 
     // Canvas & window input
     this.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    this.canvas.addEventListener("mousedown", () => {
+      if ((this.mode === "single" || this.mode === "classic4p" || this.mode === "mp-playing") && !this.gameOver && !this.paused) {
+        this._lockPointer();
+      }
+    });
     window.addEventListener("mousemove", (e) => this._updateMouse(e));
     window.addEventListener("mousedown", (e) => {
       if (e.button === 0) this.mouse.left = true;
